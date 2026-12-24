@@ -65,6 +65,9 @@ def ingest_document_task(task: Task, workspace_id: str, document_id: str) -> Non
         max_retries = task.max_retries
         if retries < max_retries:
             raise task.retry(exc=error, countdown=min(2**retries, 30)) from error
-        message = error.message if isinstance(error, ServiceUnavailableError) else TERMINAL_WORKER_ERROR
+        if isinstance(error, ServiceUnavailableError):
+            message = error.message
+        else:
+            message = TERMINAL_WORKER_ERROR
         asyncio.run(_fail(workspace_uuid, document_uuid, message))
         raise
