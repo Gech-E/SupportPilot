@@ -59,7 +59,9 @@ class Settings(BaseSettings):
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true in staging and production")
             if self.embedding_provider == "mock":
-                raise ValueError("EMBEDDING_PROVIDER=mock is only allowed in local and test environments")
+                raise ValueError(
+                    "EMBEDDING_PROVIDER=mock is only allowed in local and test environments"
+                )
         if (
             self.embedding_provider == "openai"
             and not self.openai_api_key.get_secret_value().strip()

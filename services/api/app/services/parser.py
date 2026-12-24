@@ -104,9 +104,8 @@ def parse_document(content: bytes, content_type: str, filename: str) -> str:
 def _extract_pdf_text(content: bytes) -> str:
     try:
         reader = PdfReader(io.BytesIO(content))
-        if reader.is_encrypted:
-            if not reader.decrypt(""):
-                raise BadRequestError("Password-protected PDF documents are not supported.")
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise BadRequestError("Password-protected PDF documents are not supported.")
 
         if len(reader.pages) > MAX_PDF_PAGES:
             raise BadRequestError("PDF documents may not contain more than 200 pages.")

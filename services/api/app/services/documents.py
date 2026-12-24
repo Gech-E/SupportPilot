@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import bind_workspace
 from app.core.errors import BadRequestError, NotFoundError, ServiceUnavailableError
-from app.models.chunk import DocumentChunk, VECTOR_DIMENSIONS
+from app.models.chunk import VECTOR_DIMENSIONS, DocumentChunk
 from app.models.document import Document, DocumentStatus
 from app.services.chunker import Chunk, chunk_text
 from app.services.embeddings import Embedder, EmbeddingProviderError
