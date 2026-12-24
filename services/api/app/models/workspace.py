@@ -7,8 +7,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, utcnow
 
-DEFAULT_CONFIDENCE_THRESHOLD = 0.55
+DEFAULT_CONFIDENCE_THRESHOLD = 0.35
 DEFAULT_DAILY_TOKEN_BUDGET = 500_000
+WORKSPACE_BRAND_COLORS = frozenset({"sand", "sage", "ocean", "plum"})
 
 
 class Role(StrEnum):
@@ -28,6 +29,7 @@ class Workspace(Base):
     allowed_origins: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     confidence_threshold: Mapped[float] = mapped_column(default=DEFAULT_CONFIDENCE_THRESHOLD)
     daily_token_budget: Mapped[int] = mapped_column(default=DEFAULT_DAILY_TOKEN_BUDGET)
+    brand_color: Mapped[str] = mapped_column(default="sand")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

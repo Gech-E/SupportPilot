@@ -104,6 +104,33 @@ async def test_answer_service_maps_provider_failure_to_safe_service_error(
     assert "private provider details" not in str(error.value)
 
 
+@pytest.mark.asyncio
+async def test_answer_service_abstains_when_evidence_is_below_workspace_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def retrieve(
+        _: AsyncSession, *, workspace_id: uuid.UUID, question: str, embedder: MockEmbedder
+    ) -> list[RetrievedChunk]:
+        return [_context().chunk]
+
+    class UnexpectedGenerator:
+        async def generate(self, question: str, contexts: list[AnswerContext]) -> GeneratedAnswer:
+            raise AssertionError("low confidence evidence must not reach the answer provider")
+
+    monkeypatch.setattr(answer_service, "retrieve_chunks", retrieve)
+    result = await answer_service.answer_question(
+        cast(AsyncSession, object()),
+        workspace_id=uuid.uuid4(),
+        question="How do I reset my password?",
+        embedder=MockEmbedder(),
+        generator=cast(AnswerGenerator, UnexpectedGenerator()),
+        confidence_threshold=0.85,
+    )
+
+    assert result.status == "insufficient_evidence"
+    assert result.citations == []
+
+
 @pytest.mark.parametrize(
     "answer",
     [

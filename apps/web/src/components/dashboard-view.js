@@ -65,6 +65,63 @@ function starterPrompts() {
   </div>`;
 }
 
+function analyticsPanel(analytics, days) {
+  if (!analytics) {
+    return `<section class="panel analytics-panel" id="analytics-panel" aria-labelledby="analytics-title">
+      <header class="panel-header"><div><div class="eyebrow">WORKSPACE ACTIVITY</div><h2 id="analytics-title">Analytics</h2></div></header>
+      <div class="analytics-empty"><span aria-hidden="true">↗</span><strong>Analytics are unavailable</strong><p>Try again after the workspace activity service is reachable.</p></div>
+    </section>`;
+  }
+  const daily = analytics?.daily ?? [];
+  const maximum = Math.max(1, ...daily.map((entry) => entry.answered + entry.handoffs));
+  const bars = daily.slice(-14).map((entry) => {
+    const total = entry.answered + entry.handoffs;
+    const height = Math.max(4, Math.round((total / maximum) * 92));
+    const day = entry.date.slice(5);
+    return `<div class="analytics-day" title="${escapeHtml(entry.date)}: ${total} questions">
+      <div class="analytics-bar-track"><span class="analytics-bar" style="height:${height}px"></span></div>
+      <small>${escapeHtml(day)}</small></div>`;
+  }).join("");
+  const answerRate = Math.round((analytics?.answer_rate ?? 0) * 100);
+  return `<section class="panel analytics-panel" id="analytics-panel" aria-labelledby="analytics-title">
+    <header class="panel-header"><div><div class="eyebrow">WORKSPACE ACTIVITY</div><h2 id="analytics-title">Analytics</h2></div>
+      <label class="analytics-period">Period <select id="analytics-period" aria-label="Analytics period">
+        ${[7, 30, 90].map((period) => `<option value="${period}" ${period === days ? "selected" : ""}>${period} days</option>`).join("")}
+      </select></label>
+    </header>
+    <div class="analytics-content">
+      <div class="analytics-stats">
+        <article class="analytics-stat"><span>Questions</span><strong>${analytics?.total_questions ?? 0}</strong><small>In the last ${days} days</small></article>
+        <article class="analytics-stat"><span>Answered with sources</span><strong>${analytics?.answered ?? 0}</strong><small>${answerRate}% answer rate</small></article>
+        <article class="analytics-stat"><span>Team hand-offs</span><strong>${analytics?.handoffs ?? 0}</strong><small>Need a human response</small></article>
+      </div>
+      ${daily.length ? `<div class="analytics-chart"><div class="analytics-chart-heading"><strong>Daily questions</strong><span>Last ${Math.min(14, daily.length)} active days</span></div><div class="analytics-bars" role="img" aria-label="Daily question activity for the last ${days} days">${bars}</div></div>` : `<div class="analytics-empty"><span aria-hidden="true">↗</span><strong>No answer activity yet</strong><p>Questions and team hand-offs will show here as your business uses SupportPilot.</p></div>`}
+      <p class="analytics-privacy">Only outcome counts are stored. Customer question text is not included in analytics.</p>
+    </div>
+  </section>`;
+}
+
+function settingsPanel(workspace, role) {
+  const owner = role === "owner";
+  const disabled = owner ? "" : "disabled";
+  const origins = (workspace.allowed_origins ?? []).join("\n");
+  return `<section class="panel settings-panel" id="settings-panel" aria-labelledby="settings-title">
+    <header class="panel-header"><div><div class="eyebrow">BUSINESS PROFILE</div><h2 id="settings-title">Workspace settings</h2></div>
+      <span class="panel-kicker">${owner ? "Owner access" : "Read only"}</span></header>
+    <form id="settings-form" class="settings-form">
+      <div class="settings-field-grid">
+        <label class="settings-field">Business name<input name="name" maxlength="80" value="${escapeHtml(workspace.name)}" ${disabled} required /></label>
+        <label class="settings-field">Workspace color<select name="brand_color" ${disabled}>
+          ${[["sand", "Warm sand"], ["sage", "Sage"], ["ocean", "Ocean"], ["plum", "Plum"]].map(([value, label]) => `<option value="${value}" ${workspace.brand_color === value ? "selected" : ""}>${label}</option>`).join("")}
+        </select></label>
+        <label class="settings-field">Answer confidence threshold <span class="settings-control-row"><input name="confidence_threshold" type="number" min="0" max="1" step="0.05" value="${escapeHtml(workspace.confidence_threshold)}" ${disabled} required /><small>0 to 1</small></span></label>
+      </div>
+      <label class="settings-field settings-origin-field">Allowed website origins<textarea name="allowed_origins" rows="3" placeholder="https://yourbusiness.com" ${disabled}>${escapeHtml(origins)}</textarea><small>One origin per line. Include this when embedding your business widget.</small></label>
+      <div class="settings-actions"><p>${owner ? "These settings apply to this workspace only." : "Ask a workspace owner to make changes."}</p><button class="button" type="submit" ${disabled}>Save settings</button></div>
+    </form>
+  </section>`;
+}
+
 export function dashboardView({
   user,
   workspaces,
@@ -75,6 +132,8 @@ export function dashboardView({
   handoffCount,
   answerPending = false,
   notice = "",
+  analytics = null,
+  analyticsDays = 30,
 }) {
   const name = user?.email?.split("@")[0] ?? "there";
   const firstName = name.split(/[._-]/)[0];
@@ -92,8 +151,11 @@ export function dashboardView({
         </select>
         <div class="side-label nav-label">YOUR SPACE</div>
         <nav class="side-nav" aria-label="Workspace sections">
-          <a class="nav-item active" href="#answer-panel"><span class="nav-icon" aria-hidden="true">✳</span> Answer studio</a>
+          <a class="nav-item" href="#overview"><span class="nav-icon" aria-hidden="true">⌂</span> Overview</a>
+          <a class="nav-item" href="#answer-panel"><span class="nav-icon" aria-hidden="true">✳</span> Answer studio</a>
           <a class="nav-item" href="#knowledge-panel"><span class="nav-icon" aria-hidden="true">▤</span> Knowledge base <span class="nav-count">${documents.length}</span></a>
+          <a class="nav-item" href="#analytics-panel"><span class="nav-icon" aria-hidden="true">↗</span> Analytics</a>
+          <a class="nav-item" href="#settings-panel"><span class="nav-icon" aria-hidden="true">⚙</span> Settings</a>
         </nav>
         <div class="sidebar-hint"><span class="hint-sparkle" aria-hidden="true">✦</span><strong>Ground every answer.</strong><p>Add your own documents and see each response cite its source.</p></div>
         <div class="sidebar-spacer"></div>
@@ -108,7 +170,7 @@ export function dashboardView({
           <div class="breadcrumbs"><span>Workspace</span><span aria-hidden="true">/</span><strong>${escapeHtml(workspace.name)}</strong></div>
           <div class="topbar-actions"><span class="connection-status"><span class="status-dot"></span> Connected</span>${themeButton()}</div>
         </header>
-        <section class="page-intro">
+        <section class="page-intro" id="overview">
           <div><div class="eyebrow">YOUR SUPPORT DESK</div><h1>Good to see you, ${escapeHtml(firstName)}.</h1><p class="subtle">A clear view of your knowledge and the answers it can support.</p></div>
           <div class="intro-date"><span class="live-indicator"></span> Workspace ready</div>
         </section>
@@ -150,6 +212,8 @@ export function dashboardView({
             </form>
           </section>
         </div>
+        ${analyticsPanel(analytics, analyticsDays)}
+        ${settingsPanel(workspace, workspaces.find((item) => item.id === workspace.id)?.role)}
         <footer class="page-footer"><span>SupportPilot</span><span>Built around your knowledge.</span></footer>
       </main>
     </div>`;

@@ -70,7 +70,13 @@ export function createApiClient({
     createWorkspace: (workspace) => request("/workspaces", {
       method: "POST", body: workspace, csrf: true,
     }),
+    getWorkspace: (workspaceId) => request(`/workspaces/${workspaceId}`),
+    updateWorkspace: (workspaceId, changes) => request(`/workspaces/${workspaceId}`, {
+      method: "PATCH", body: changes, csrf: true,
+    }),
     listDocuments: (workspaceId) => request(`/workspaces/${workspaceId}/documents`),
+    workspaceAnalytics: (workspaceId, days = 30) =>
+      request(`/workspaces/${workspaceId}/analytics?days=${days}`),
     uploadDocument: (workspaceId, file) => {
       const form = new FormData();
       form.append("file", file);

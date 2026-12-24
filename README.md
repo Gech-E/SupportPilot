@@ -4,13 +4,13 @@ SupportPilot helps a support team answer customer questions from its own documen
 
 ## What is included
 
-- **Web app** — a concise landing page, account signup and login, workspace setup and selection, document upload, cited answers, handoff indicators, and persistent light or dark theme.
-- **API** — FastAPI routes for authentication, workspace access, document ingestion, and answers.
+- **Web app** — a concise landing page, account signup and login, workspace switching, linked dashboard sections, business settings, answer analytics, document upload, cited answers, handoff indicators, and persistent light or dark theme.
+- **API** — FastAPI routes for authentication, workspace access and settings, document ingestion, cited answers, and workspace analytics.
 - **Knowledge pipeline** — background PDF, text, and Markdown parsing, chunking, embeddings, and workspace-scoped retrieval with PostgreSQL and pgvector.
 - **Security** — cookie sessions, CSRF checks, workspace membership checks, and PostgreSQL row-level security.
 - **Local stack** — Docker Compose services for PostgreSQL, Redis, migrations, the API, and the document worker.
 
-The answer studio is an internal team dashboard. An embeddable customer widget, stored conversations, and a human inbox are not included yet. Local development uses mock answer and embedding providers; this verifies the flow and is not a measure of production answer quality.
+Each business uses its own workspace, with separate documents, answer activity, website origins, confidence threshold, and accent color. Analytics count answered questions and hand-offs without storing the question text. The answer studio is an internal team dashboard. An embeddable customer widget, stored conversations, and a human inbox are not included yet. Local development uses mock answer and embedding providers; this verifies the flow and is not a measure of production answer quality.
 
 ## Architecture
 
@@ -26,6 +26,8 @@ Browser (apps/web) ── HTTP + cookie session ──▶ FastAPI (services/api)
 ```
 
 The web app is a small, dependency-free JavaScript application. It talks to the API at port `8000`; the local web server uses port `5173`. API routes, business logic, and persistence stay in the backend layers. PostgreSQL row-level security provides tenant isolation in addition to API authorization.
+
+The workspace selector switches the active business. Sidebar links jump to Overview, Answer studio, Knowledge base, Analytics, and Workspace settings. Workspace owners can edit the business name, accent color, answer threshold, and allowed widget origins; agents can view those settings. The answer threshold controls when retrieved sources qualify for generated answers. Analytics are isolated by workspace and show question outcomes over 7, 30, or 90 days.
 
 ## Requirements
 
@@ -57,6 +59,8 @@ The web app is a small, dependency-free JavaScript application. It talks to the 
 4. Open [http://127.0.0.1:5173](http://127.0.0.1:5173), create an account, create a workspace, and upload a PDF, TXT, or Markdown file. After it is indexed, ask a question answered by the document and check the cited excerpt. Also try a question that the document cannot answer to see the handoff state.
 
 The API is available at [http://127.0.0.1:8000](http://127.0.0.1:8000). Interactive API documentation is at `/docs` in local development. Keep the browser and API on the same hostname (`127.0.0.1`) so session cookies are sent correctly. `COOKIE_SECURE=false` and the two local CORS origins are already set in `.env.example`.
+
+The analytics endpoint is `GET /api/v1/workspaces/{workspace_id}/analytics?days=30`. It requires workspace membership and accepts `days=7`, `30`, or any value through `90`. The workspace settings endpoint is `PATCH /api/v1/workspaces/{workspace_id}` and is owner-only.
 
 To stop the services, run `docker compose down` from the repository root. Add `-v` only when you intend to delete the local database and Redis volumes.
 

@@ -396,6 +396,7 @@ async def answer_question(
     question: str,
     embedder: Embedder,
     generator: AnswerGenerator,
+    confidence_threshold: float = 0.55,
 ) -> AnswerResult:
     """Retrieve bounded workspace evidence, then require valid citations or abstain."""
     chunks = await retrieve_chunks(
@@ -404,6 +405,7 @@ async def answer_question(
         question=question,
         embedder=embedder,
     )
+    chunks = [chunk for chunk in chunks if chunk.similarity >= confidence_threshold]
     if not chunks:
         return AnswerResult(status="insufficient_evidence", answer="", citations=[])
 

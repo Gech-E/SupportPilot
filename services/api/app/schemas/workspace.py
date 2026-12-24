@@ -5,7 +5,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.workspace import Role
+from app.models.workspace import WORKSPACE_BRAND_COLORS, Role
 from app.schemas.auth import UserOut
 
 # An origin is scheme + host (+ port) and nothing else. No paths, queries, or wildcards.
@@ -35,6 +35,14 @@ class WorkspaceUpdate(BaseModel):
     allowed_origins: list[str] | None = Field(default=None, max_length=_MAX_ALLOWED_ORIGINS)
     confidence_threshold: float | None = Field(default=None, ge=0, le=1)
     daily_token_budget: int | None = Field(default=None, ge=1, le=10_000_000)
+    brand_color: str | None = None
+
+    @field_validator("brand_color")
+    @classmethod
+    def _validate_brand_color(cls, value: str | None) -> str | None:
+        if value is not None and value not in WORKSPACE_BRAND_COLORS:
+            raise ValueError("choose a supported workspace color")
+        return value
 
     @field_validator("allowed_origins")
     @classmethod
@@ -61,6 +69,7 @@ class WorkspaceOut(BaseModel):
     allowed_origins: list[str]
     confidence_threshold: float
     daily_token_budget: int
+    brand_color: str
     created_at: datetime
 
 

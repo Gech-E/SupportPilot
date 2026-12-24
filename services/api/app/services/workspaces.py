@@ -28,7 +28,7 @@ from app.models.workspace import (
 
 # Only these columns can be changed through an update; anything else is a programming error.
 _UPDATABLE_FIELDS = frozenset(
-    {"name", "allowed_origins", "confidence_threshold", "daily_token_budget"}
+    {"name", "allowed_origins", "confidence_threshold", "daily_token_budget", "brand_color"}
 )
 
 

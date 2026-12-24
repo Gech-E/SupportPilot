@@ -18,6 +18,8 @@ const state = {
   answerCount: 0,
   handoffCount: 0,
   answerPending: false,
+  analytics: null,
+  analyticsDays: 30,
   notice: "",
   setupError: "",
 };
@@ -27,6 +29,7 @@ function render() {
   else if (!state.user) root.innerHTML = authView({ mode: state.authMode, error: state.authError });
   else if (!state.workspace) root.innerHTML = setupView({ user: state.user, error: state.setupError });
   else root.innerHTML = dashboardView(state);
+  document.documentElement.dataset.brand = state.workspace?.brand_color ?? "sand";
   theme.apply();
   bindEvents();
 }
@@ -48,6 +51,8 @@ function bindEvents() {
     const nextWorkspace = state.workspaces.find((item) => item.id === event.target.value);
     if (nextWorkspace) void selectWorkspace(nextWorkspace);
   });
+  document.querySelector("#settings-form")?.addEventListener("submit", handleSaveSettings);
+  document.querySelector("#analytics-period")?.addEventListener("change", handleAnalyticsPeriod);
   document.querySelector("#question-form")?.addEventListener("submit", handleQuestion);
   document.querySelector("#question-input")?.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -70,7 +75,18 @@ function bindEvents() {
     link.addEventListener("click", () => {
       document.querySelectorAll(".nav-item").forEach((item) => item.classList.remove("active"));
       link.classList.add("active");
+      link.setAttribute("aria-current", "page");
+      document.querySelectorAll(".nav-item").forEach((item) => {
+        if (item !== link) item.removeAttribute("aria-current");
+      });
     });
+  });
+  const currentHash = window.location.hash || "#overview";
+  document.querySelectorAll(".nav-item[href^='#']").forEach((link) => {
+    const active = link.getAttribute("href") === currentHash;
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   });
   const uploadZone = document.querySelector(".upload-zone");
   uploadZone?.addEventListener("keydown", (event) => {
@@ -131,14 +147,68 @@ async function selectWorkspace(workspace, shouldRender = true) {
   state.answerCount = 0;
   state.handoffCount = 0;
   state.answerPending = false;
+  state.analytics = null;
   state.notice = "";
-  try {
-    state.documents = await api.listDocuments(workspace.id);
-  } catch (error) {
+  const results = await Promise.allSettled([
+    api.getWorkspace(workspace.id),
+    api.listDocuments(workspace.id),
+    api.workspaceAnalytics(workspace.id, state.analyticsDays),
+  ]);
+  if (state.workspace?.id !== workspace.id) return;
+  const [details, documents, analytics] = results;
+  if (details.status === "fulfilled") state.workspace = details.value;
+  else state.notice = errorMessage(details.reason);
+  if (documents.status === "fulfilled") state.documents = documents.value;
+  else {
     state.documents = [];
+    state.notice = errorMessage(documents.reason);
+  }
+  if (analytics.status === "fulfilled") state.analytics = analytics.value;
+  if (shouldRender) render();
+}
+
+async function handleAnalyticsPeriod(event) {
+  const days = Number(event.currentTarget.value);
+  if (!state.workspace || !Number.isInteger(days)) return;
+  state.analyticsDays = days;
+  state.analytics = null;
+  try {
+    state.analytics = await api.workspaceAnalytics(state.workspace.id, days);
+    state.notice = "";
+  } catch (error) {
     state.notice = errorMessage(error);
   }
-  if (shouldRender) render();
+  render();
+}
+
+async function handleSaveSettings(event) {
+  event.preventDefault();
+  if (!state.workspace) return;
+  const form = event.currentTarget;
+  const values = new FormData(form);
+  const submit = form.querySelector("[type='submit']");
+  submit.disabled = true;
+  submit.textContent = "Saving…";
+  const changes = {
+    name: String(values.get("name") ?? "").trim(),
+    brand_color: String(values.get("brand_color") ?? "sand"),
+    confidence_threshold: Number(values.get("confidence_threshold")),
+    allowed_origins: String(values.get("allowed_origins") ?? "")
+      .split(/\r?\n/).map((origin) => origin.trim()).filter(Boolean),
+  };
+  try {
+    state.workspace = await api.updateWorkspace(state.workspace.id, changes);
+    state.workspaces = state.workspaces.map((item) => item.id === state.workspace.id
+      ? { ...item, name: state.workspace.name }
+      : item);
+    state.notice = "Workspace settings saved.";
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+  render();
+  if (state.notice === "Workspace settings saved.") {
+    document.querySelector("#settings-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 async function handleCreateWorkspace(event) {
@@ -182,6 +252,11 @@ async function handleQuestion(event) {
     const result = await api.answer(state.workspace.id, question);
     state.messages[responseIndex] = { kind: "answer", result };
     if (result.status === "insufficient_evidence") state.handoffCount += 1;
+    try {
+      state.analytics = await api.workspaceAnalytics(state.workspace.id, state.analyticsDays);
+    } catch {
+      state.analytics = null;
+    }
   } catch (error) {
     state.messages[responseIndex] = { kind: "answer", error: errorMessage(error) };
   }
@@ -262,6 +337,15 @@ async function handleLogout() {
 }
 
 async function start() {
+  window.addEventListener("hashchange", () => {
+    const current = window.location.hash || "#overview";
+    document.querySelectorAll(".nav-item").forEach((item) => {
+      const active = item.getAttribute("href") === current;
+      item.classList.toggle("active", active);
+      if (active) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
+  });
   render();
   try {
     await loadSession();
