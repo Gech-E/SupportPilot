@@ -69,8 +69,11 @@ curl -s -b jar http://127.0.0.1:8000/api/v1/me
 Interactive API docs are served at `/docs` outside staging and production.
 
 Document endpoints are under `/api/v1/workspaces/{workspace_id}/documents`. Uploads accept PDF,
-plain text and Markdown files up to 10 MB. Set `EMBEDDING_PROVIDER=mock` for local development or
-tests; production and staging require `EMBEDDING_PROVIDER=openai` and `OPENAI_API_KEY`.
+plain text and Markdown files up to 10 MB and return `pending` while the Celery worker parses,
+chunks and indexes them. Temporary source bytes stay on the RLS-protected document row until the
+worker succeeds or records a terminal failure, then are cleared. Set `EMBEDDING_PROVIDER=mock` for
+local development or tests; production and staging require `EMBEDDING_PROVIDER=openai` and
+`OPENAI_API_KEY`.
 
 ## Development
 
@@ -129,7 +132,7 @@ This repository is set up so an AI coding agent follows the same standards as a 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
 | 1. Foundation (done) | Auth, tenancy, RLS, CI, containers | Isolation tests pass in CI |
-| 2. RAG core (in progress) | Document ingestion, chunking and embeddings are implemented; retrieval and cited answers remain | Cited answers on sample documents |
+| 2. RAG core (in progress) | Background document ingestion, chunking and embeddings are implemented; retrieval and cited answers remain | Cited answers on sample documents |
 | 3. Widget | Embeddable iframe widget, streaming, stored conversations | End-to-end chat demo |
 | 4. Retrieval and handoff | Hybrid search, reranking, confidence gate, agent inbox | A human reply reaches the customer |
 | 5. Evaluation | Golden dataset, eval runner, guardrails, tracing and cost | Baseline and ablation numbers recorded in [`docs/eval-log.md`](docs/eval-log.md) |
@@ -139,7 +142,7 @@ This repository is set up so an AI coding agent follows the same standards as a 
 
 These are deliberate and tracked, not forgotten.
 
-- Document parsing and embedding currently run during the upload request. Background ingestion jobs are the next RAG core step.
+- A database commit and Celery publish are separate operations. If the API process stops between them, an upload can remain pending; a recovery and re-enqueue mechanism is still needed before high-volume production use.
 - Rate limiting is in-process (correct for one replica). Redis-backed limiting arrives with milestone 2.
 - Sessions are stateless JWTs: logging out clears the cookie, but a stolen token stays valid until it
   expires (60 minutes by default). Server-side revocation is planned.

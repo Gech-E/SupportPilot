@@ -14,5 +14,6 @@ class DocumentOut(BaseModel):
     content_type: str
     size_bytes: int
     status: DocumentStatus
+    error_message: str | None
     created_at: datetime
     updated_at: datetime
