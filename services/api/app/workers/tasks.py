@@ -34,9 +34,7 @@ async def _process(workspace_id: uuid.UUID, document_id: uuid.UUID) -> None:
         await engine.dispose()
 
 
-async def _fail(
-    workspace_id: uuid.UUID, document_id: uuid.UUID, error_message: str
-) -> None:
+async def _fail(workspace_id: uuid.UUID, document_id: uuid.UUID, error_message: str) -> None:
     settings = get_settings()
     engine = create_engine(settings.database_url.get_secret_value())
     session_factory = create_session_factory(engine)
@@ -67,10 +65,6 @@ def ingest_document_task(task: Task, workspace_id: str, document_id: str) -> Non
         max_retries = task.max_retries
         if retries < max_retries:
             raise task.retry(exc=error, countdown=min(2**retries, 30)) from error
-        message = (
-            error.message
-            if isinstance(error, ServiceUnavailableError)
-            else TERMINAL_WORKER_ERROR
-        )
+        message = error.message if isinstance(error, ServiceUnavailableError) else TERMINAL_WORKER_ERROR
         asyncio.run(_fail(workspace_uuid, document_uuid, message))
         raise

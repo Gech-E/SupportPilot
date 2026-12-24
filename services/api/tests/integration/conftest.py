@@ -38,6 +38,7 @@ APP_PASSWORD = os.environ.get("TEST_APP_PASSWORD", "test_app_password")
 @pytest.fixture(autouse=True)
 def stub_document_task_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep API integration tests independent from a running Redis broker."""
+
     async def enqueue_document_processing(**_: object) -> None:
         return None
 
