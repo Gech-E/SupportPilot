@@ -2,7 +2,6 @@ import uuid
 from collections.abc import Callable
 
 import asyncpg
-import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
