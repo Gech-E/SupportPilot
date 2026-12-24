@@ -83,7 +83,5 @@ def test_hardened_environment_rejects_mock_embeddings() -> None:
 
 
 def test_openai_embedding_provider_accepts_a_key() -> None:
-    settings = build(
-        embedding_provider="openai", openai_api_key=SecretStr("sk-openai-test-value")
-    )
+    settings = build(embedding_provider="openai", openai_api_key=SecretStr("sk-openai-test-value"))
     assert settings.embedding_provider == "openai"

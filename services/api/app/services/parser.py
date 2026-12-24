@@ -75,10 +75,7 @@ def parse_document(content: bytes, content_type: str, filename: str) -> str:
     normalized_type = normalize_content_type(content_type, filename)
     if normalized_type == "application/pdf" and not content.startswith(b"%PDF-"):
         raise BadRequestError("The uploaded file is not a valid PDF document.")
-    if (
-        normalized_type in {"text/plain", "text/markdown", "text/x-markdown"}
-        and b"\x00" in content
-    ):
+    if normalized_type in {"text/plain", "text/markdown", "text/x-markdown"} and b"\x00" in content:
         raise BadRequestError("Text documents may not contain binary data.")
 
     if normalized_type in ("text/plain", "text/markdown", "text/x-markdown"):

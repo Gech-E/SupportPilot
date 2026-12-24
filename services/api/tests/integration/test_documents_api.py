@@ -42,9 +42,7 @@ async def test_document_upload_validates_csrf_and_file_type(client: AsyncClient)
     workspace = await create_workspace(client)
     path = f"/api/v1/workspaces/{workspace['id']}/documents"
 
-    no_csrf = await client.post(
-        path, files={"file": ("guide.txt", b"Some text", "text/plain")}
-    )
+    no_csrf = await client.post(path, files={"file": ("guide.txt", b"Some text", "text/plain")})
     assert no_csrf.status_code == 403
     assert no_csrf.json()["error"]["code"] == "csrf_failed"
 
@@ -102,16 +100,14 @@ async def test_agent_can_list_but_cannot_upload_or_delete_documents(
         files={"file": ("another.txt", b"More help text.", "text/plain")},
         headers=csrf_headers(agent),
     )
-    delete_by_agent = await agent.delete(
-        f"{path}/{document_id}", headers=csrf_headers(agent)
-    )
+    delete_by_agent = await agent.delete(f"{path}/{document_id}", headers=csrf_headers(agent))
     assert upload_by_agent.status_code == 403
     assert delete_by_agent.status_code == 403
     assert (await owner.get(path)).json()[0]["id"] == document_id
 
 
 async def test_document_is_hidden_from_another_workspace(
-    client_factory: Callable[[], AsyncClient]
+    client_factory: Callable[[], AsyncClient],
 ) -> None:
     owner, other = client_factory(), client_factory()
     await signup(owner, "owner@example.com")
@@ -150,9 +146,15 @@ async def test_owner_can_delete_document_and_chunks(
     )
 
     assert deleted.status_code == 204
-    assert await admin_connection.fetchval(
-        "SELECT count(*) FROM documents WHERE id = $1", document_uuid
-    ) == 0
-    assert await admin_connection.fetchval(
-        "SELECT count(*) FROM document_chunks WHERE document_id = $1", document_uuid
-    ) == 0
+    assert (
+        await admin_connection.fetchval(
+            "SELECT count(*) FROM documents WHERE id = $1", document_uuid
+        )
+        == 0
+    )
+    assert (
+        await admin_connection.fetchval(
+            "SELECT count(*) FROM document_chunks WHERE document_id = $1", document_uuid
+        )
+        == 0
+    )
