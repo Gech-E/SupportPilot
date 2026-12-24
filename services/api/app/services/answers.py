@@ -156,10 +156,7 @@ class MockAnswerGenerator:
                 if passage.strip()
             ]
             ranked_passages = sorted(
-                (
-                    (len(question_terms & _answer_terms(passage)), passage)
-                    for passage in passages
-                ),
+                ((len(question_terms & _answer_terms(passage)), passage) for passage in passages),
                 reverse=True,
             )
             if not ranked_passages:
