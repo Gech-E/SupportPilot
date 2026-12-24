@@ -64,7 +64,7 @@ export function landingView() {
           <span class="step-connector" aria-hidden="true">→</span>
           <article class="workflow-step"><span class="step-number">02</span><span class="step-icon" aria-hidden="true">⌕</span><h3>Ask a question</h3><p>Search your workspace in plain language.</p></article>
           <span class="step-connector" aria-hidden="true">→</span>
-          <article class="workflow-step"><span class="step-number">03</span><span class="step-icon" aria-hidden="true">✳</span><h3>Reply with a source</h3><p>Review the answer and its supporting passage.</p></article>
+          <article class="workflow-step"><span class="step-number">03</span><span class="step-icon" aria-hidden="true">✳</span><h3>Review or hand off</h3><p>See the source or pass unanswered questions to your team.</p></article>
         </div>
       </section>
 
