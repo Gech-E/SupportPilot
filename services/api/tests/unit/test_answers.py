@@ -174,6 +174,7 @@ async def test_gemini_adapter_sends_bounded_context_and_parses_structured_output
     source_characters = 0
     request_headers: httpx.Headers | None = None
     request_payload: dict[str, object] = {}
+    model_output = json.dumps({"answer": "Reset it.", "citation_ids": ["C1"], "abstain": False})
 
     def respond(request: httpx.Request) -> httpx.Response:
         nonlocal source_characters, request_headers, request_payload
@@ -193,7 +194,7 @@ async def test_gemini_adapter_sends_bounded_context_and_parses_structured_output
                         "content": [
                             {
                                 "type": "text",
-                                "text": '{"answer":"Reset it.","citation_ids":["C1"],"abstain":false}',
+                                "text": model_output,
                             }
                         ],
                     }

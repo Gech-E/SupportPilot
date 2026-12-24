@@ -1,13 +1,14 @@
 import { api, ApiError } from "./api.js";
 import { authView } from "./components/auth-view.js";
 import { dashboardView } from "./components/dashboard-view.js";
+import { landingView } from "./components/landing-view.js";
 import { setupView } from "./components/setup-view.js";
 import { createThemeController } from "./theme.js";
 
 const root = document.querySelector("#app");
 const theme = createThemeController();
 const state = {
-  authMode: "login",
+  authMode: "landing",
   authError: "",
   user: null,
   workspaces: [],
@@ -22,7 +23,8 @@ const state = {
 };
 
 function render() {
-  if (!state.user) root.innerHTML = authView({ mode: state.authMode, error: state.authError });
+  if (!state.user && state.authMode === "landing") root.innerHTML = landingView();
+  else if (!state.user) root.innerHTML = authView({ mode: state.authMode, error: state.authError });
   else if (!state.workspace) root.innerHTML = setupView({ user: state.user, error: state.setupError });
   else root.innerHTML = dashboardView(state);
   theme.apply();
@@ -31,11 +33,14 @@ function render() {
 
 function bindEvents() {
   document.querySelector("#theme-toggle")?.addEventListener("click", () => theme.toggle());
-  document.querySelector("[data-action='switch-auth']")?.addEventListener("click", () => {
-    state.authMode = state.authMode === "login" ? "signup" : "login";
-    state.authError = "";
-    render();
-    document.querySelector("#email")?.focus();
+  document.querySelectorAll("[data-action='show-auth'], [data-action='switch-auth']").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.authMode = button.dataset.mode
+        ?? (state.authMode === "login" ? "signup" : "login");
+      state.authError = "";
+      render();
+      document.querySelector("#email")?.focus();
+    });
   });
   document.querySelector("#auth-form")?.addEventListener("submit", handleAuth);
   document.querySelector("#workspace-form")?.addEventListener("submit", handleCreateWorkspace);
