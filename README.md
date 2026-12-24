@@ -4,10 +4,11 @@ A multi-tenant SaaS that gives small businesses an AI support agent for their we
 answers **only from the business's own documents, with citations**, and hands the conversation to a
 human when it is not confident.
 
-> **Status: milestone 1 of 6 (foundation).** Authentication, workspaces, tenant isolation enforced by
-> PostgreSQL, CI and containers are done. Ingestion, RAG, the widget, evals and the dashboard follow
-> the [roadmap](#roadmap). Nothing in this repository claims AI quality numbers yet; those will come
-> from the evaluation harness, with the method published first.
+> **Status: milestone 2 of 6 (RAG core in progress).** Authentication, workspaces and tenant
+> isolation are in place. Owners can upload supported documents, index them into pgvector, and manage
+> the workspace knowledge base. Retrieval answers, the widget, evaluations and the dashboard follow
+> the [roadmap](#roadmap). No AI quality numbers are claimed yet; those will come from the evaluation
+> harness.
 
 ## What exists today
 
@@ -16,6 +17,7 @@ human when it is not confident.
 | Accounts | Signup and login with Argon2id, uniform login errors, brute-force rate limiting |
 | Sessions | Signed JWT in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, plus a CSRF token bound to the session |
 | Workspaces | Create, read, update (owner only), list members, roles `owner` and `agent` |
+| Knowledge base | Owner upload and deletion, member listing, PDF/text/Markdown parsing, chunking and pgvector indexing |
 | Tenant isolation | PostgreSQL row-level security (forced), restricted API database role, least-privilege grants |
 | Platform | Typed settings that fail fast, structured JSON logs with request ids, one error shape, security headers, health and readiness probes |
 | Delivery | Docker (non-root, read-only filesystem), Compose, GitHub Actions (lint, types, tests, dependency audit, secret scan), Dependabot |
@@ -65,6 +67,10 @@ curl -s -b jar http://127.0.0.1:8000/api/v1/me
 ```
 
 Interactive API docs are served at `/docs` outside staging and production.
+
+Document endpoints are under `/api/v1/workspaces/{workspace_id}/documents`. Uploads accept PDF,
+plain text and Markdown files up to 10 MB. Set `EMBEDDING_PROVIDER=mock` for local development or
+tests; production and staging require `EMBEDDING_PROVIDER=openai` and `OPENAI_API_KEY`.
 
 ## Development
 
@@ -123,16 +129,17 @@ This repository is set up so an AI coding agent follows the same standards as a 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
 | 1. Foundation (done) | Auth, tenancy, RLS, CI, containers | Isolation tests pass in CI |
-| 2. RAG core | Ingestion jobs, chunking, embeddings (pgvector), cited answers | Cited answers on sample documents |
+| 2. RAG core (in progress) | Document ingestion, chunking and embeddings are implemented; retrieval and cited answers remain | Cited answers on sample documents |
 | 3. Widget | Embeddable iframe widget, streaming, stored conversations | End-to-end chat demo |
 | 4. Retrieval and handoff | Hybrid search, reranking, confidence gate, agent inbox | A human reply reaches the customer |
 | 5. Evaluation | Golden dataset, eval runner, guardrails, tracing and cost | Baseline and ablation numbers recorded in [`docs/eval-log.md`](docs/eval-log.md) |
 | 6. Polish | Dashboard, demo video, write-up | Launch checklist complete |
 
-## Known limitations of milestone 1
+## Current limitations
 
 These are deliberate and tracked, not forgotten.
 
+- Document parsing and embedding currently run during the upload request. Background ingestion jobs are the next RAG core step.
 - Rate limiting is in-process (correct for one replica). Redis-backed limiting arrives with milestone 2.
 - Sessions are stateless JWTs: logging out clears the cookie, but a stolen token stays valid until it
   expires (60 minutes by default). Server-side revocation is planned.

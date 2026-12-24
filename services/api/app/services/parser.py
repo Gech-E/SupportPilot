@@ -21,6 +21,8 @@ from pypdf.errors import PyPdfError
 from app.core.errors import BadRequestError
 
 MAX_DOCUMENT_BYTES: Final[int] = 10 * 1024 * 1024  # 10 MB
+MAX_PDF_PAGES: Final[int] = 200
+MAX_EXTRACTED_CHARACTERS: Final[int] = 2_000_000
 
 SUPPORTED_MIME_TYPES: Final[set[str]] = {
     "text/plain",
@@ -40,6 +42,25 @@ def sanitize_text(text: str) -> str:
     return cleaned.strip()
 
 
+def normalize_content_type(content_type: str, filename: str) -> str:
+    """Resolve an allowed MIME type, using a filename only for generic browser MIME types."""
+    normalized_type = content_type.lower().split(";")[0].strip()
+    if normalized_type in SUPPORTED_MIME_TYPES:
+        return normalized_type
+
+    if normalized_type not in {"", "application/octet-stream"}:
+        raise BadRequestError("Unsupported document type. Upload plain text, Markdown, or PDF.")
+
+    lower_name = filename.lower()
+    if lower_name.endswith((".txt", ".text")):
+        return "text/plain"
+    if lower_name.endswith((".md", ".markdown")):
+        return "text/markdown"
+    if lower_name.endswith(".pdf"):
+        return "application/pdf"
+    raise BadRequestError("Unsupported document type. Upload plain text, Markdown, or PDF.")
+
+
 def parse_document(content: bytes, content_type: str, filename: str) -> str:
     """Extract plain text from document content bytes.
 
@@ -51,20 +72,14 @@ def parse_document(content: bytes, content_type: str, filename: str) -> str:
     if len(content) > MAX_DOCUMENT_BYTES:
         raise BadRequestError("Document exceeds maximum size of 10MB.")
 
-    normalized_type = content_type.lower().split(";")[0].strip()
-    if normalized_type not in SUPPORTED_MIME_TYPES:
-        # Fallback check by filename extension
-        lower_name = filename.lower()
-        if lower_name.endswith((".txt", ".text")):
-            normalized_type = "text/plain"
-        elif lower_name.endswith((".md", ".markdown")):
-            normalized_type = "text/markdown"
-        elif lower_name.endswith(".pdf"):
-            normalized_type = "application/pdf"
-        else:
-            raise BadRequestError(
-                f"Unsupported content type '{content_type}'. Supported: plain text, markdown, PDF."
-            )
+    normalized_type = normalize_content_type(content_type, filename)
+    if normalized_type == "application/pdf" and not content.startswith(b"%PDF-"):
+        raise BadRequestError("The uploaded file is not a valid PDF document.")
+    if (
+        normalized_type in {"text/plain", "text/markdown", "text/x-markdown"}
+        and b"\x00" in content
+    ):
+        raise BadRequestError("Text documents may not contain binary data.")
 
     if normalized_type in ("text/plain", "text/markdown", "text/x-markdown"):
         try:
@@ -77,7 +92,7 @@ def parse_document(content: bytes, content_type: str, filename: str) -> str:
     elif normalized_type == "application/pdf":
         raw_text = _extract_pdf_text(content)
     else:
-        raise BadRequestError(f"Unsupported content type '{content_type}'.")
+        raise BadRequestError("Unsupported document type. Upload plain text, Markdown, or PDF.")
 
     sanitized = sanitize_text(raw_text)
     if not sanitized:
@@ -90,21 +105,26 @@ def _extract_pdf_text(content: bytes) -> str:
     try:
         reader = PdfReader(io.BytesIO(content))
         if reader.is_encrypted:
-            try:
-                reader.decrypt("")
-            except Exception as exc:
-                raise BadRequestError(
-                    "Password-protected PDF documents are not supported."
-                ) from exc
+            if not reader.decrypt(""):
+                raise BadRequestError("Password-protected PDF documents are not supported.")
+
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise BadRequestError("PDF documents may not contain more than 200 pages.")
 
         pages_text: list[str] = []
+        extracted_characters = 0
         for page in reader.pages:
             page_text = page.extract_text() or ""
             if page_text.strip():
+                extracted_characters += len(page_text)
+                if extracted_characters > MAX_EXTRACTED_CHARACTERS:
+                    raise BadRequestError("Document contains too much extractable text.")
                 pages_text.append(page_text.strip())
 
         return "\n\n".join(pages_text)
+    except BadRequestError:
+        raise
     except PyPdfError as exc:
-        raise BadRequestError(f"Malformed or corrupt PDF document: {exc}") from exc
+        raise BadRequestError("Malformed or corrupt PDF document.") from exc
     except Exception as exc:
         raise BadRequestError("Failed to parse PDF document.") from exc

@@ -4,13 +4,14 @@ import pytest
 from pypdf import PdfWriter
 
 from app.core.errors import BadRequestError
-from app.services.parser import MAX_DOCUMENT_BYTES, parse_document, sanitize_text
+from app.services.parser import MAX_DOCUMENT_BYTES, MAX_PDF_PAGES, parse_document, sanitize_text
 
 
-def _create_minimal_pdf_bytes(text: str = "") -> bytes:
+def _create_minimal_pdf_bytes(text: str = "", page_count: int = 1) -> bytes:
     buffer = io.BytesIO()
     writer = PdfWriter()
-    writer.add_blank_page(width=72, height=72)
+    for _ in range(page_count):
+        writer.add_blank_page(width=72, height=72)
     # If text is provided, we can either leave blank or add annotations
     # pypdf PdfWriter can write a clean empty page or basic PDF structure
     writer.write(buffer)
@@ -58,14 +59,35 @@ def test_parse_rejects_oversized_document() -> None:
 
 
 def test_parse_rejects_unsupported_format() -> None:
-    with pytest.raises(BadRequestError, match="Unsupported content type"):
+    with pytest.raises(BadRequestError, match="Unsupported document type"):
         parse_document(b"binary data", "application/zip", "archive.zip")
+
+
+def test_unknown_mime_type_does_not_fall_back_to_filename() -> None:
+    with pytest.raises(BadRequestError, match="Unsupported document type"):
+        parse_document(b"not really text", "application/zip", "article.txt")
 
 
 def test_parse_pdf_empty_text_raises_error() -> None:
     pdf_bytes = _create_minimal_pdf_bytes()
     with pytest.raises(BadRequestError, match="contains no extractable text"):
         parse_document(pdf_bytes, "application/pdf", "empty.pdf")
+
+
+def test_parse_rejects_pdfs_with_too_many_pages() -> None:
+    pdf_bytes = _create_minimal_pdf_bytes(page_count=MAX_PDF_PAGES + 1)
+    with pytest.raises(BadRequestError, match="more than 200 pages"):
+        parse_document(pdf_bytes, "application/pdf", "too-many-pages.pdf")
+
+
+def test_parse_rejects_non_pdf_content_with_pdf_mime_type() -> None:
+    with pytest.raises(BadRequestError, match="not a valid PDF"):
+        parse_document(b"not a PDF", "application/pdf", "guide.pdf")
+
+
+def test_parse_rejects_binary_content_as_plain_text() -> None:
+    with pytest.raises(BadRequestError, match="binary data"):
+        parse_document(b"first line\x00second line", "text/plain", "guide.txt")
 
 
 def test_parse_corrupt_pdf_raises_error() -> None:

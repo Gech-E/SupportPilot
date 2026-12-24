@@ -1,8 +1,7 @@
 # Security notes
 
-Scope: milestone 1 (accounts, sessions, workspaces, tenant isolation). LLM-specific threats
-(prompt injection, output exfiltration, cost abuse) are designed in the technical documentation and
-will be implemented and tested from milestone 2.
+Scope: accounts, sessions, workspaces and document ingestion. LLM-specific threats (prompt injection,
+output exfiltration and cost abuse) will be implemented with retrieval and answer generation.
 
 ## Threat model
 
@@ -20,6 +19,8 @@ will be implemented and tested from milestone 2.
 | Information leakage in errors | One error shape; no internals; validation errors never echo values | API tests |
 | Misconfiguration in production | Startup refuses short or placeholder secrets and insecure cookies; docs disabled | `tests/unit/test_config.py` |
 | Compromised dependency | Dependabot, `pip-audit` in CI, secret scanning in CI | CI pipeline |
+| Malicious or oversized document upload | Owner-only upload, strict MIME/extension allow-list, 10 MB limit, bounded PDF pages and extracted text, and no persistent raw upload | Document API and parser tests |
+| Cross-tenant knowledge-base access | Forced RLS on documents and chunks, plus workspace membership dependency | `tests/integration/test_rls.py` and document API tests |
 | Container breakout or tampering | Non-root user, read-only filesystem, all capabilities dropped, no-new-privileges | `docker-compose.yml` |
 
 ## Operational notes
@@ -38,5 +39,6 @@ Open a private security advisory on the repository rather than a public issue.
 
 - Stateless sessions cannot be revoked before expiry (60 minutes by default).
 - The login rate limiter is per process; use the Redis-backed limiter before running replicas.
+- Document processing is synchronous; move it to the configured Celery worker before scaling uploads.
 - No email verification or password reset yet.
 - No audit log yet; planned with the inbox in milestone 4.

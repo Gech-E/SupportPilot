@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.api.deps import AuthRateLimiters
 from app.api.error_handlers import register_error_handlers
-from app.api.routers import auth, health, users, workspaces
+from app.api.routers import auth, documents, health, users, workspaces
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
@@ -72,6 +72,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_error_handlers(app)
     app.include_router(health.router)
-    for router in (auth.router, users.router, workspaces.router):
+    for router in (auth.router, documents.router, users.router, workspaces.router):
         app.include_router(router, prefix=API_PREFIX)
     return app

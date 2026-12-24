@@ -55,6 +55,8 @@ Routers never contain business rules. Services never import FastAPI.
 ## Known limits (tracked, not forgotten)
 
 - The login rate limiter is in-process. It is correct for one replica; milestone 2 moves it to Redis.
+- Document parsing, chunking and embedding currently run during the upload request; move ingestion to
+  the Celery worker before processing large batches or serving multiple replicas.
 - Client IP for rate limiting uses the socket peer. Behind a proxy, configure trusted proxy headers
   deliberately; never trust `X-Forwarded-For` blindly.
 - Signup reveals whether an email exists (409). Accepted tradeoff, mitigated by rate limiting.
