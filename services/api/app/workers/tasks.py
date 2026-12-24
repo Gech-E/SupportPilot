@@ -59,14 +59,12 @@ async def _fail(workspace_id: uuid.UUID, document_id: uuid.UUID, error_message: 
         await engine.dispose()
 
 
-@celery_app.task(
+@celery_app.task(  # type: ignore[untyped-decorator]
     bind=True,
     name="supportpilot.documents.ingest",
     max_retries=MAX_INGESTION_RETRIES,
 )
-def ingest_document_task(  # type: ignore[untyped-decorator]
-    task: _BoundTask, workspace_id: str, document_id: str
-) -> None:
+def ingest_document_task(task: _BoundTask, workspace_id: str, document_id: str) -> None:
     """Retry transient worker failures and clear source bytes after a terminal error."""
     workspace_uuid = uuid.UUID(workspace_id)
     document_uuid = uuid.UUID(document_id)
