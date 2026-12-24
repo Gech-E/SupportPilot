@@ -29,9 +29,10 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 @dataclass(frozen=True)
-class AuthRateLimiters:
+class RequestRateLimiters:
     login: InMemoryRateLimiter  # keyed by client IP and email
     ip: InMemoryRateLimiter  # keyed by client IP across login and signup
+    answers: InMemoryRateLimiter  # keyed by user id to bound model spend
 
 
 @dataclass(frozen=True)
@@ -52,8 +53,8 @@ def get_settings_from_app(request: Request) -> Settings:
     return settings
 
 
-def get_limiters(request: Request) -> AuthRateLimiters:
-    limiters: AuthRateLimiters = request.app.state.limiters
+def get_limiters(request: Request) -> RequestRateLimiters:
+    limiters: RequestRateLimiters = request.app.state.limiters
     return limiters
 
 
@@ -65,7 +66,7 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 SettingsDep = Annotated[Settings, Depends(get_settings_from_app)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-LimitersDep = Annotated[AuthRateLimiters, Depends(get_limiters)]
+LimitersDep = Annotated[RequestRateLimiters, Depends(get_limiters)]
 
 
 async def verify_csrf(request: Request, settings: SettingsDep) -> None:

@@ -1,0 +1,304 @@
+"""Workspace-scoped retrieval and citation-validated answer generation."""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import uuid
+from dataclasses import dataclass
+from importlib.resources import files
+from typing import Annotated, Literal, Protocol
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import bind_workspace
+from app.core.errors import ServiceUnavailableError
+from app.models.chunk import VECTOR_DIMENSIONS, DocumentChunk
+from app.models.document import Document, DocumentStatus
+from app.services.embeddings import Embedder, EmbeddingProviderError
+
+RETRIEVAL_LIMIT = 5
+MAX_CONTEXT_CHARS = 12_000
+MAX_SOURCE_CHARS = 2_400
+MAX_ANSWER_CHARS = 2_000
+_ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
+_ANTHROPIC_API_VERSION = "2023-06-01"
+_WORD_RE = re.compile(r"\w+", re.UNICODE)
+_ANSWER_PROMPT = files("app.prompts").joinpath("answer_v1.txt").read_text(encoding="utf-8")
+CitationId = Annotated[str, Field(min_length=2, max_length=3, pattern=r"^C[1-5]$")]
+
+
+class AnswerProviderError(Exception):
+    """Raised when an answer provider fails or returns an invalid response."""
+
+
+@dataclass(frozen=True)
+class RetrievedChunk:
+    id: uuid.UUID
+    document_id: uuid.UUID
+    filename: str
+    chunk_index: int
+    content: str
+    similarity: float
+
+
+@dataclass(frozen=True)
+class AnswerContext:
+    citation_id: str
+    chunk: RetrievedChunk
+
+
+@dataclass(frozen=True)
+class AnswerCitation:
+    document_id: uuid.UUID
+    filename: str
+    chunk_index: int
+    excerpt: str
+
+
+@dataclass(frozen=True)
+class AnswerResult:
+    status: Literal["answered", "insufficient_evidence"]
+    answer: str
+    citations: list[AnswerCitation]
+
+
+class GeneratedAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(max_length=MAX_ANSWER_CHARS)
+    citation_ids: list[CitationId] = Field(max_length=RETRIEVAL_LIMIT)
+    abstain: bool
+
+
+class AnswerGenerator(Protocol):
+    async def generate(self, question: str, contexts: list[AnswerContext]) -> GeneratedAnswer:
+        """Generate a proposed answer and references to supplied context only."""
+        ...
+
+
+class MockAnswerGenerator:
+    """Local-only deterministic answerer for smoke testing the cited answer contract."""
+
+    async def generate(self, question: str, contexts: list[AnswerContext]) -> GeneratedAnswer:
+        question_terms = {term.casefold() for term in _WORD_RE.findall(question) if len(term) >= 4}
+        for context in contexts:
+            source_terms = {
+                term.casefold()
+                for term in _WORD_RE.findall(context.chunk.content)
+                if len(term) >= 4
+            }
+            if question_terms & source_terms:
+                excerpt = context.chunk.content[: min(MAX_ANSWER_CHARS - 30, MAX_SOURCE_CHARS)]
+                return GeneratedAnswer(
+                    answer=f"The document states: {excerpt}",
+                    citation_ids=[context.citation_id],
+                    abstain=False,
+                )
+        return GeneratedAnswer(answer="", citation_ids=[], abstain=True)
+
+
+class _AnthropicContent(BaseModel):
+    type: str
+    text: str | None = None
+
+
+class _AnthropicResponse(BaseModel):
+    content: list[_AnthropicContent]
+
+
+class AnthropicAnswerGenerator:
+    """Bounded Anthropic Messages API adapter with strict output validation."""
+
+    def __init__(
+        self, api_key: str, model: str, client: httpx.AsyncClient | None = None
+    ) -> None:
+        self._api_key = api_key
+        self._model = model
+        self._client = client
+
+    async def generate(self, question: str, contexts: list[AnswerContext]) -> GeneratedAnswer:
+        source_payload: list[dict[str, str]] = []
+        remaining = MAX_CONTEXT_CHARS
+        for context in contexts:
+            excerpt = context.chunk.content[: min(MAX_SOURCE_CHARS, remaining)]
+            if not excerpt:
+                break
+            source_payload.append({"citation_id": context.citation_id, "text": excerpt})
+            remaining -= len(excerpt)
+        payload = {
+            "model": self._model,
+            "max_tokens": 700,
+            "system": _ANSWER_PROMPT,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {"question": question, "sources": source_payload}, ensure_ascii=False
+                    ),
+                }
+            ],
+        }
+        try:
+            if self._client is None:
+                timeout = httpx.Timeout(20.0, connect=5.0)
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    response = await client.post(
+                        _ANTHROPIC_MESSAGES_URL,
+                        headers=self._headers(),
+                        json=payload,
+                    )
+            else:
+                response = await self._client.post(
+                    _ANTHROPIC_MESSAGES_URL,
+                    headers=self._headers(),
+                    json=payload,
+                )
+            response.raise_for_status()
+            message = _AnthropicResponse.model_validate(response.json())
+            text = next(
+                (item.text for item in message.content if item.type == "text" and item.text), None
+            )
+            if text is None:
+                raise AnswerProviderError("Answer provider returned an invalid response.")
+            result = GeneratedAnswer.model_validate_json(text)
+        except (httpx.HTTPError, ValidationError, ValueError) as exc:
+            raise AnswerProviderError("Answer provider request failed.") from exc
+        return result
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "x-api-key": self._api_key,
+            "anthropic-version": _ANTHROPIC_API_VERSION,
+            "content-type": "application/json",
+        }
+
+
+def get_answer_generator(
+    provider: str, api_key: str, model: str
+) -> AnswerGenerator:
+    """Build the configured answer provider; never silently fall back to mock in production."""
+    if provider == "mock":
+        return MockAnswerGenerator()
+    if provider == "anthropic" and api_key.strip():
+        return AnthropicAnswerGenerator(api_key, model)
+    if provider == "anthropic":
+        raise ValueError("ANTHROPIC_API_KEY is required when ANSWER_PROVIDER=anthropic")
+    raise ValueError("Unsupported answer provider.")
+
+
+async def retrieve_chunks(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    question: str,
+    embedder: Embedder,
+) -> list[RetrievedChunk]:
+    """Retrieve only indexed chunks visible to the already-authorized workspace transaction."""
+    available_chunks = (
+        select(DocumentChunk.id)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(
+            DocumentChunk.workspace_id == workspace_id,
+            Document.workspace_id == workspace_id,
+            Document.status == DocumentStatus.INDEXED,
+        )
+        .limit(1)
+    )
+    if await session.scalar(available_chunks) is None:
+        return []
+
+    # The route has already verified membership. End that transaction before making a provider
+    # request, then bind the same verified workspace for the tenant-scoped vector search.
+    await session.commit()
+    try:
+        query_embedding = await embedder.embed_query(question)
+    except EmbeddingProviderError:
+        raise ServiceUnavailableError("Knowledge search is temporarily unavailable.") from None
+    if len(query_embedding) != VECTOR_DIMENSIONS or not all(
+        math.isfinite(value) for value in query_embedding
+    ):
+        raise ServiceUnavailableError("Knowledge search is temporarily unavailable.")
+
+    await bind_workspace(session, workspace_id)
+    distance = DocumentChunk.embedding.cosine_distance(query_embedding)
+    statement = (
+        select(DocumentChunk, Document.filename, distance)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(
+            DocumentChunk.workspace_id == workspace_id,
+            Document.workspace_id == workspace_id,
+            Document.status == DocumentStatus.INDEXED,
+        )
+        .order_by(distance, DocumentChunk.id)
+        .limit(RETRIEVAL_LIMIT)
+    )
+    rows = (await session.execute(statement)).all()
+    return [
+        RetrievedChunk(
+            id=chunk.id,
+            document_id=chunk.document_id,
+            filename=filename,
+            chunk_index=chunk.chunk_index,
+            content=chunk.content,
+            similarity=1.0 - float(chunk_distance),
+        )
+        for chunk, filename, chunk_distance in rows
+    ]
+
+
+def _answer_result(
+    generated: GeneratedAnswer, contexts: list[AnswerContext]
+) -> AnswerResult:
+    if generated.abstain or not generated.answer.strip() or not generated.citation_ids:
+        return AnswerResult(status="insufficient_evidence", answer="", citations=[])
+
+    context_by_id = {context.citation_id: context for context in contexts}
+    if any(citation_id not in context_by_id for citation_id in generated.citation_ids):
+        return AnswerResult(status="insufficient_evidence", answer="", citations=[])
+
+    citations = [
+        AnswerCitation(
+            document_id=context_by_id[citation_id].chunk.document_id,
+            filename=context_by_id[citation_id].chunk.filename,
+            chunk_index=context_by_id[citation_id].chunk.chunk_index,
+            excerpt=context_by_id[citation_id].chunk.content[:MAX_SOURCE_CHARS],
+        )
+        for citation_id in dict.fromkeys(generated.citation_ids)
+    ]
+    return AnswerResult(
+        status="answered", answer=generated.answer.strip(), citations=citations
+    )
+
+
+async def answer_question(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    question: str,
+    embedder: Embedder,
+    generator: AnswerGenerator,
+) -> AnswerResult:
+    """Retrieve bounded workspace evidence, then require valid citations or abstain."""
+    chunks = await retrieve_chunks(
+        session,
+        workspace_id=workspace_id,
+        question=question,
+        embedder=embedder,
+    )
+    if not chunks:
+        return AnswerResult(status="insufficient_evidence", answer="", citations=[])
+
+    contexts = [
+        AnswerContext(citation_id=f"C{index}", chunk=chunk)
+        for index, chunk in enumerate(chunks, 1)
+    ]
+    try:
+        generated = await generator.generate(question, contexts)
+    except AnswerProviderError:
+        raise ServiceUnavailableError("Answer generation is temporarily unavailable.") from None
+    return _answer_result(generated, contexts)

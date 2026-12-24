@@ -67,7 +67,11 @@ def test_secrets_are_not_exposed_by_repr() -> None:
 def test_rag_settings_defaults() -> None:
     settings = build()
     assert settings.redis_url == "redis://127.0.0.1:6379/0"
+    assert settings.answer_max_attempts == 30
+    assert settings.answer_window_seconds == 60
     assert settings.embedding_provider == "mock"
+    assert settings.answer_provider == "mock"
+    assert settings.anthropic_model == "claude-sonnet-5"
     assert settings.anthropic_api_key.get_secret_value() == ""
     assert settings.openai_api_key.get_secret_value() == ""
 
@@ -82,6 +86,39 @@ def test_hardened_environment_rejects_mock_embeddings() -> None:
         build(app_env="production")
 
 
+def test_hardened_environment_rejects_mock_answers() -> None:
+    with pytest.raises(ValidationError, match="ANSWER_PROVIDER=mock"):
+        build(
+            app_env="production",
+            embedding_provider="openai",
+            openai_api_key=SecretStr("sk-openai-test-value"),
+        )
+
+
 def test_openai_embedding_provider_accepts_a_key() -> None:
     settings = build(embedding_provider="openai", openai_api_key=SecretStr("sk-openai-test-value"))
     assert settings.embedding_provider == "openai"
+
+
+def test_anthropic_answer_provider_requires_a_key() -> None:
+    with pytest.raises(ValidationError, match="ANTHROPIC_API_KEY"):
+        build(answer_provider="anthropic")
+
+
+def test_hardened_anthropic_provider_rejects_placeholder_key() -> None:
+    with pytest.raises(ValidationError, match="must be configured"):
+        build(
+            app_env="production",
+            embedding_provider="openai",
+            openai_api_key=SecretStr("sk-openai-test-value"),
+            answer_provider="anthropic",
+            anthropic_api_key=SecretStr("CHANGE_ME_anthropic_key"),
+        )
+
+
+def test_anthropic_answer_provider_accepts_a_key() -> None:
+    settings = build(
+        answer_provider="anthropic",
+        anthropic_api_key=SecretStr("sk-ant-test-value"),
+    )
+    assert settings.answer_provider == "anthropic"

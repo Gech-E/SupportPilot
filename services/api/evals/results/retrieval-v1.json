@@ -1,0 +1,76 @@
+{
+  "dataset": "golden_dev.jsonl",
+  "embedding_provider": "mock",
+  "metrics": {
+    "lexical_baseline": {
+      "cases": 4,
+      "mrr": 1.0,
+      "recall_at_3": 1.0
+    },
+    "mock_vector": {
+      "cases": 4,
+      "mrr": 1.0,
+      "recall_at_3": 1.0
+    }
+  },
+  "rankings": {
+    "password_reset": {
+      "lexical": [
+        "password",
+        "hours",
+        "refund",
+        "shipping"
+      ],
+      "vector": [
+        "password",
+        "hours",
+        "refund",
+        "shipping"
+      ]
+    },
+    "refund_timing": {
+      "lexical": [
+        "refund",
+        "hours",
+        "password",
+        "shipping"
+      ],
+      "vector": [
+        "refund",
+        "hours",
+        "password",
+        "shipping"
+      ]
+    },
+    "shipping_time": {
+      "lexical": [
+        "shipping",
+        "hours",
+        "password",
+        "refund"
+      ],
+      "vector": [
+        "shipping",
+        "hours",
+        "refund",
+        "password"
+      ]
+    },
+    "support_hours": {
+      "lexical": [
+        "hours",
+        "password",
+        "refund",
+        "shipping"
+      ],
+      "vector": [
+        "hours",
+        "refund",
+        "shipping",
+        "password"
+      ]
+    }
+  },
+  "scope": "Synthetic sample only; no production quality or generation claim.",
+  "top_k": 3
+}
