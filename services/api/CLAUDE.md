@@ -28,8 +28,8 @@ Routers never contain business rules. Services never import FastAPI.
 3. `get_workspace_access` verifies membership **first**, and only then sets `app.workspace_id`.
    This order matters: the workspace context must never come from an unverified URL parameter.
 4. The service runs queries. PostgreSQL RLS filters rows as a second line of defense.
-5. The router calls `await session.commit()` once after mutations. `set_config(..., true)` is
-   transaction-local, so after a commit the RLS context is gone and queries return nothing (safe default).
+5. Mutating routes commit after writes. `set_config(..., true)` is transaction-local, so a commit
+   clears the RLS context and later queries return nothing until the verified tenant is rebound.
 
 ## Conventions
 
@@ -54,11 +54,16 @@ Routers never contain business rules. Services never import FastAPI.
 
 ## Known limits (tracked, not forgotten)
 
-- The login rate limiter is in-process. It is correct for one replica; milestone 2 moves it to Redis.
+- Authentication and answer rate limits are in-process. They are correct for one replica; use a
+  shared limiter before running multiple API replicas.
 - Document uploads are queued to the Celery worker with workspace and document IDs. Temporary source
   bytes stay on the RLS-protected document row until indexing or terminal failure, then are cleared.
   API commit and Redis publish are not atomic; transactional outbox recovery is still needed before
   high-volume production use.
+- Answers retrieve at most five indexed chunks after workspace membership is verified and RLS is
+  rebound. The API validates generated citation ids against those chunks and returns
+  `handoff_required` when evidence or a valid citation is absent. The initial evaluation uses a
+  four-case synthetic set and mock vectors only; do not treat it as a production quality measurement.
 - Client IP for rate limiting uses the socket peer. Behind a proxy, configure trusted proxy headers
   deliberately; never trust `X-Forwarded-For` blindly.
 - Signup reveals whether an email exists (409). Accepted tradeoff, mitigated by rate limiting.

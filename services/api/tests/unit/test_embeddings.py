@@ -12,6 +12,7 @@ from app.services.embeddings import (
     OpenAIEmbedder,
     get_embedder,
 )
+from app.services.mock_vectors import embed_mock_text
 
 
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
@@ -49,6 +50,12 @@ async def test_mock_embedder_determinism() -> None:
     vec1 = await embedder.embed_query(text)
     vec2 = await embedder.embed_query(text)
     assert vec1 == vec2
+
+
+@pytest.mark.asyncio
+async def test_offline_eval_vector_matches_mock_embedder() -> None:
+    text = "Refund requests are reviewed within seven business days."
+    assert await MockEmbedder().embed_query(text) == embed_mock_text(text, VECTOR_DIMENSIONS)
 
 
 @pytest.mark.asyncio

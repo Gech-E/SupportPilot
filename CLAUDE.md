@@ -84,9 +84,9 @@ These apply to every change. If a task seems to need breaking one, stop and ask.
 
 ## Current status
 
-Milestone 1 (foundation) is implemented. Milestone 2 (RAG core) is in progress: the document API now
-parses, chunks and indexes uploads into pgvector with workspace RLS. Next: background ingestion jobs,
-then retrieval and cited answers.
+Milestones 1 (foundation) and 2 (RAG core) are implemented: the document API parses, chunks and
+indexes uploads into pgvector with workspace RLS, and members can retrieve and ask for cited answers.
+Milestone 3 (the widget) is next.
 
 Verification state when milestone 1 was written (re-run everything before trusting it):
 the migration (upgrade, downgrade, re-upgrade) and 18 row-level-security assertions were run on real

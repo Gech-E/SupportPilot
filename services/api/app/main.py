@@ -7,9 +7,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api.deps import AuthRateLimiters
+from app.api.deps import RequestRateLimiters
 from app.api.error_handlers import register_error_handlers
-from app.api.routers import auth, documents, health, users, workspaces
+from app.api.routers import answers, auth, documents, health, users, workspaces
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
@@ -19,8 +19,8 @@ from app.core.rate_limit import InMemoryRateLimiter
 API_PREFIX = "/api/v1"
 
 
-def _build_limiters(settings: Settings) -> AuthRateLimiters:
-    return AuthRateLimiters(
+def _build_limiters(settings: Settings) -> RequestRateLimiters:
+    return RequestRateLimiters(
         login=InMemoryRateLimiter(
             max_attempts=settings.login_max_attempts,
             window_seconds=settings.auth_window_seconds,
@@ -28,6 +28,10 @@ def _build_limiters(settings: Settings) -> AuthRateLimiters:
         ip=InMemoryRateLimiter(
             max_attempts=settings.auth_ip_max_attempts,
             window_seconds=settings.auth_window_seconds,
+        ),
+        answers=InMemoryRateLimiter(
+            max_attempts=settings.answer_max_attempts,
+            window_seconds=settings.answer_window_seconds,
         ),
     )
 
@@ -72,6 +76,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_error_handlers(app)
     app.include_router(health.router)
-    for router in (auth.router, documents.router, users.router, workspaces.router):
+    for router in (answers.router, auth.router, documents.router, users.router, workspaces.router):
         app.include_router(router, prefix=API_PREFIX)
     return app

@@ -7,7 +7,8 @@ that role can see, based on two transaction-local settings:
 * ``app.workspace_id``  set only after membership of that workspace has been verified.
 
 ``set_config(..., true)`` is local to the current transaction, so after a commit the context is gone
-and queries return nothing. That is the safe default; commit once, at the end of the request.
+and queries return nothing. That is the safe default. Any later tenant query must rebind context
+after membership has already been verified.
 """
 
 import uuid

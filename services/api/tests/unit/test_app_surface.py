@@ -52,6 +52,8 @@ async def test_hsts_is_sent_when_hardened_and_docs_are_disabled() -> None:
         app_env="production",
         embedding_provider="openai",
         openai_api_key=SecretStr("sk-openai-test-value"),
+        answer_provider="anthropic",
+        anthropic_api_key=SecretStr("sk-ant-test-value"),
     )
     async with client_for(app) as client:
         health = await client.get("/health")
@@ -67,6 +69,13 @@ async def test_docs_are_available_outside_production() -> None:
         response = await client.get("/docs")
     assert response.status_code == 200
     assert "content-security-policy" not in response.headers
+
+
+async def test_answer_route_is_registered() -> None:
+    async with client_for(make_app()) as client:
+        response = await client.get("/openapi.json")
+    assert response.status_code == 200
+    assert "/api/v1/workspaces/{workspace_id}/answers" in response.json()["paths"]
 
 
 async def test_well_formed_request_id_is_echoed() -> None:

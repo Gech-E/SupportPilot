@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
-import re
 from typing import Protocol
 
 import httpx
@@ -12,11 +10,11 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.config import get_settings
 from app.models.chunk import VECTOR_DIMENSIONS
+from app.services.mock_vectors import embed_mock_text
 
 OPENAI_EMBEDDING_MODEL = "text-embedding-3-small"
 MAX_EMBEDDING_BATCH_SIZE = 128
 _OPENAI_EMBEDDINGS_URL = "https://api.openai.com/v1/embeddings"
-_WORD_SPLIT_RE = re.compile(r"\w+", re.UNICODE)
 
 
 class EmbeddingProviderError(Exception):
@@ -42,27 +40,7 @@ class MockEmbedder:
         self.dimensions = dimensions
 
     def _embed_single(self, text: str) -> list[float]:
-        tokens = [token.lower() for token in _WORD_SPLIT_RE.findall(text)]
-        if not tokens:
-            vector = [0.0] * self.dimensions
-            vector[0] = 1.0
-            return vector
-
-        vector = [0.0] * self.dimensions
-        features = list(tokens)
-        features.extend(f"{tokens[index]}_{tokens[index + 1]}" for index in range(len(tokens) - 1))
-
-        for feature in features:
-            hashed = int(hashlib.sha256(feature.encode("utf-8")).hexdigest(), 16)
-            dimension = hashed % self.dimensions
-            sign = 1.0 if ((hashed >> 16) & 1) == 1 else -1.0
-            vector[dimension] += sign
-
-        norm = math.sqrt(sum(value * value for value in vector))
-        if norm < 1e-9:
-            vector[0] = 1.0
-            return vector
-        return [round(value / norm, 6) for value in vector]
+        return embed_mock_text(text, self.dimensions)
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         return [self._embed_single(text) for text in texts]

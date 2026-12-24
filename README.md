@@ -4,11 +4,11 @@ A multi-tenant SaaS that gives small businesses an AI support agent for their we
 answers **only from the business's own documents, with citations**, and hands the conversation to a
 human when it is not confident.
 
-> **Status: milestone 2 of 6 (RAG core in progress).** Authentication, workspaces and tenant
-> isolation are in place. Owners can upload supported documents, index them into pgvector, and manage
-> the workspace knowledge base. Retrieval answers, the widget, evaluations and the dashboard follow
-> the [roadmap](#roadmap). No AI quality numbers are claimed yet; those will come from the evaluation
-> harness.
+> **Status: milestone 2 of 6 (RAG core implemented).** Authentication, workspaces, tenant isolation,
+> background document indexing, workspace-scoped retrieval and citation-validated answers are in
+> place. The browser widget, hybrid search, human inbox and broader evaluation program follow the
+> [roadmap](#roadmap). The current retrieval sample is synthetic and does not establish production
+> answer quality.
 
 ## What exists today
 
@@ -18,6 +18,7 @@ human when it is not confident.
 | Sessions | Signed JWT in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, plus a CSRF token bound to the session |
 | Workspaces | Create, read, update (owner only), list members, roles `owner` and `agent` |
 | Knowledge base | Owner upload and deletion, member listing, PDF/text/Markdown parsing, chunking and pgvector indexing |
+| Answers | Member question endpoint, workspace-scoped cosine retrieval, citations mapped to indexed document chunks, abstention handoff signal |
 | Tenant isolation | PostgreSQL row-level security (forced), restricted API database role, least-privilege grants |
 | Platform | Typed settings that fail fast, structured JSON logs with request ids, one error shape, security headers, health and readiness probes |
 | Delivery | Docker (non-root, read-only filesystem), Compose, GitHub Actions (lint, types, tests, dependency audit, secret scan), Dependabot |
@@ -74,6 +75,21 @@ chunks and indexes them. Temporary source bytes stay on the RLS-protected docume
 worker succeeds or records a terminal failure, then are cleared. Set `EMBEDDING_PROVIDER=mock` for
 local development or tests; production and staging require `EMBEDDING_PROVIDER=openai` and
 `OPENAI_API_KEY`.
+
+Ask a workspace question with `POST /api/v1/workspaces/{workspace_id}/answers` and JSON
+`{"question":"How do I reset my password?"}`. The response includes an `answered` or
+`insufficient_evidence` status, source filenames and chunk excerpts, and `handoff_required`. Cookie
+authenticated requests require the CSRF header shown above. Local development uses
+`ANSWER_PROVIDER=mock`; staging and production require `ANSWER_PROVIDER=anthropic` and
+`ANTHROPIC_API_KEY`. The answer provider receives at most five retrieved excerpts and 12,000 context
+characters. Unsupported or uncited model output is rejected, and unanswered questions set the
+handoff signal.
+
+The offline retrieval sample can be run from `services/api` with
+`python -m evals.run --set evals/golden_dev.jsonl --out evals/results/retrieval-v1.json`. It compares
+a simple lexical baseline with the local mock-vector embedding on four synthetic cases. This is a
+smoke evaluation of ranking mechanics, not a quality claim for production embeddings or generated
+answers.
 
 ## Development
 
@@ -132,8 +148,8 @@ This repository is set up so an AI coding agent follows the same standards as a 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
 | 1. Foundation (done) | Auth, tenancy, RLS, CI, containers | Isolation tests pass in CI |
-| 2. RAG core (in progress) | Background document ingestion, chunking and embeddings are implemented; retrieval and cited answers remain | Cited answers on sample documents |
-| 3. Widget | Embeddable iframe widget, streaming, stored conversations | End-to-end chat demo |
+| 2. RAG core (done) | Background document ingestion, chunking, embeddings, workspace retrieval and cited answer endpoint | Cited answers on sample documents |
+| 3. Widget (in progress) | Embeddable iframe widget, streaming, stored conversations | End-to-end chat demo |
 | 4. Retrieval and handoff | Hybrid search, reranking, confidence gate, agent inbox | A human reply reaches the customer |
 | 5. Evaluation | Golden dataset, eval runner, guardrails, tracing and cost | Baseline and ablation numbers recorded in [`docs/eval-log.md`](docs/eval-log.md) |
 | 6. Polish | Dashboard, demo video, write-up | Launch checklist complete |
@@ -143,7 +159,16 @@ This repository is set up so an AI coding agent follows the same standards as a 
 These are deliberate and tracked, not forgotten.
 
 - A database commit and Celery publish are separate operations. If the API process stops between them, an upload can remain pending; a recovery and re-enqueue mechanism is still needed before high-volume production use.
-- Rate limiting is in-process (correct for one replica). Redis-backed limiting arrives with milestone 2.
+- Authentication and answer rate limits are in-process (correct for one replica). A shared limiter is
+  needed before running multiple API replicas.
+- Retrieval currently uses cosine nearest neighbors with a top-five limit. Hybrid search, reranking and
+  retrieval confidence thresholds are planned for milestone 4; the LLM can abstain when evidence is
+  insufficient, and the API validates that cited chunk ids came from the retrieved set.
+- The development eval contains four synthetic cases and uses mock vectors. It does not measure
+  production retrieval, answer correctness, prompt-injection resistance, latency or cost.
+- With `ANSWER_PROVIDER=anthropic`, each question and its retrieved excerpts are sent to Anthropic
+  for answer generation. Review provider data handling and contractual requirements before enabling
+  it for customer documents.
 - Sessions are stateless JWTs: logging out clears the cookie, but a stolen token stays valid until it
   expires (60 minutes by default). Server-side revocation is planned.
 - Signup reveals whether an email is registered (`409`). Rate limiting reduces enumeration.

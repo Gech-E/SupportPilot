@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     login_max_attempts: int = Field(default=5, ge=1)
     auth_ip_max_attempts: int = Field(default=20, ge=1)
     auth_window_seconds: int = Field(default=300, ge=1)
+    answer_max_attempts: int = Field(default=30, ge=1)
+    answer_window_seconds: int = Field(default=60, ge=1)
 
     # Async job queue (Celery & Redis)
     redis_url: str = "redis://127.0.0.1:6379/0"
@@ -40,6 +42,8 @@ class Settings(BaseSettings):
     # LLM and embeddings. Anthropic powers answers; OpenAI is the configured embedding provider.
     anthropic_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
     openai_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    answer_provider: Literal["mock", "anthropic"] = "mock"
+    anthropic_model: str = Field(default="claude-sonnet-5", min_length=1, max_length=128)
     embedding_provider: Literal["mock", "openai"] = "mock"
 
     @property
@@ -62,11 +66,32 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "EMBEDDING_PROVIDER=mock is only allowed in local and test environments"
                 )
+            if self.answer_provider == "mock":
+                raise ValueError(
+                    "ANSWER_PROVIDER=mock is only allowed in local and test environments"
+                )
         if (
             self.embedding_provider == "openai"
             and not self.openai_api_key.get_secret_value().strip()
         ):
             raise ValueError("OPENAI_API_KEY is required when EMBEDDING_PROVIDER=openai")
+        if (
+            self.is_hardened
+            and self.embedding_provider == "openai"
+            and _PLACEHOLDER_MARKER in self.openai_api_key.get_secret_value()
+        ):
+            raise ValueError("OPENAI_API_KEY must be configured in staging and production")
+        if (
+            self.answer_provider == "anthropic"
+            and not self.anthropic_api_key.get_secret_value().strip()
+        ):
+            raise ValueError("ANTHROPIC_API_KEY is required when ANSWER_PROVIDER=anthropic")
+        if (
+            self.is_hardened
+            and self.answer_provider == "anthropic"
+            and _PLACEHOLDER_MARKER in self.anthropic_api_key.get_secret_value()
+        ):
+            raise ValueError("ANTHROPIC_API_KEY must be configured in staging and production")
         return self
 
 
