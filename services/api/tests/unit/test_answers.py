@@ -82,9 +82,7 @@ async def test_answer_service_maps_provider_failure_to_safe_service_error(
         return [_context().chunk]
 
     class FailingGenerator:
-        async def generate(
-            self, question: str, contexts: list[AnswerContext]
-        ) -> GeneratedAnswer:
+        async def generate(self, question: str, contexts: list[AnswerContext]) -> GeneratedAnswer:
             raise AnswerProviderError("private provider details")
 
     monkeypatch.setattr(answer_service, "retrieve_chunks", retrieve)

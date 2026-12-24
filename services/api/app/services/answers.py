@@ -114,9 +114,7 @@ class _AnthropicResponse(BaseModel):
 class AnthropicAnswerGenerator:
     """Bounded Anthropic Messages API adapter with strict output validation."""
 
-    def __init__(
-        self, api_key: str, model: str, client: httpx.AsyncClient | None = None
-    ) -> None:
+    def __init__(self, api_key: str, model: str, client: httpx.AsyncClient | None = None) -> None:
         self._api_key = api_key
         self._model = model
         self._client = client
@@ -178,9 +176,7 @@ class AnthropicAnswerGenerator:
         }
 
 
-def get_answer_generator(
-    provider: str, api_key: str, model: str
-) -> AnswerGenerator:
+def get_answer_generator(provider: str, api_key: str, model: str) -> AnswerGenerator:
     """Build the configured answer provider; never silently fall back to mock in production."""
     if provider == "mock":
         return MockAnswerGenerator()
@@ -251,9 +247,7 @@ async def retrieve_chunks(
     ]
 
 
-def _answer_result(
-    generated: GeneratedAnswer, contexts: list[AnswerContext]
-) -> AnswerResult:
+def _answer_result(generated: GeneratedAnswer, contexts: list[AnswerContext]) -> AnswerResult:
     if generated.abstain or not generated.answer.strip() or not generated.citation_ids:
         return AnswerResult(status="insufficient_evidence", answer="", citations=[])
 
@@ -270,9 +264,7 @@ def _answer_result(
         )
         for citation_id in dict.fromkeys(generated.citation_ids)
     ]
-    return AnswerResult(
-        status="answered", answer=generated.answer.strip(), citations=citations
-    )
+    return AnswerResult(status="answered", answer=generated.answer.strip(), citations=citations)
 
 
 async def answer_question(
@@ -294,8 +286,7 @@ async def answer_question(
         return AnswerResult(status="insufficient_evidence", answer="", citations=[])
 
     contexts = [
-        AnswerContext(citation_id=f"C{index}", chunk=chunk)
-        for index, chunk in enumerate(chunks, 1)
+        AnswerContext(citation_id=f"C{index}", chunk=chunk) for index, chunk in enumerate(chunks, 1)
     ]
     try:
         generated = await generator.generate(question, contexts)
