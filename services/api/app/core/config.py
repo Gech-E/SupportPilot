@@ -37,9 +37,10 @@ class Settings(BaseSettings):
     # Async job queue (Celery & Redis)
     redis_url: str = "redis://127.0.0.1:6379/0"
 
-    # LLM & Embeddings (Claude API)
+    # LLM and embeddings. Anthropic powers answers; OpenAI is the configured embedding provider.
     anthropic_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
-    embedding_provider: Literal["mock", "anthropic", "openai", "voyage"] = "mock"
+    openai_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    embedding_provider: Literal["mock", "openai"] = "mock"
 
     @property
     def is_hardened(self) -> bool:
@@ -57,6 +58,15 @@ class Settings(BaseSettings):
                 raise ValueError("SESSION_SECRET still has its placeholder value")
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true in staging and production")
+            if self.embedding_provider == "mock":
+                raise ValueError(
+                    "EMBEDDING_PROVIDER=mock is only allowed in local and test environments"
+                )
+        if (
+            self.embedding_provider == "openai"
+            and not self.openai_api_key.get_secret_value().strip()
+        ):
+            raise ValueError("OPENAI_API_KEY is required when EMBEDDING_PROVIDER=openai")
         return self
 
 

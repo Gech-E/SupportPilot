@@ -1,9 +1,17 @@
+import json
 import math
 
+import httpx
 import pytest
 
 from app.models.chunk import VECTOR_DIMENSIONS
-from app.services.embeddings import MockEmbedder, get_embedder
+from app.services.embeddings import (
+    MAX_EMBEDDING_BATCH_SIZE,
+    EmbeddingProviderError,
+    MockEmbedder,
+    OpenAIEmbedder,
+    get_embedder,
+)
 
 
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
@@ -80,3 +88,60 @@ async def test_mock_embedder_batch_embedding() -> None:
 def test_get_embedder_factory() -> None:
     embedder = get_embedder("mock")
     assert isinstance(embedder, MockEmbedder)
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_sorts_vectors_by_input_index() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "data": [
+                {"index": 1, "embedding": [0.0] * VECTOR_DIMENSIONS},
+                {"index": 0, "embedding": [1.0] * VECTOR_DIMENSIONS},
+            ]
+        }
+        return httpx.Response(200, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        embedder = OpenAIEmbedder("test-key", client)
+        vectors = await embedder.embed_texts(["first", "second"])
+
+    assert vectors[0][0] == 1.0
+    assert vectors[1][0] == 0.0
+    assert len(vectors[0]) == VECTOR_DIMENSIONS
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_batches_large_inputs() -> None:
+    batch_sizes: list[int] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        batch_size = len(json.loads(request.content)["input"])
+        batch_sizes.append(batch_size)
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"index": index, "embedding": [0.0] * VECTOR_DIMENSIONS}
+                    for index in range(batch_size)
+                ]
+            },
+        )
+
+    texts = [f"text-{index}" for index in range(MAX_EMBEDDING_BATCH_SIZE + 1)]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        vectors = await OpenAIEmbedder("test-key", client).embed_texts(texts)
+
+    assert len(vectors) == len(texts)
+    assert batch_sizes == [MAX_EMBEDDING_BATCH_SIZE, 1]
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_rejects_provider_errors_without_echoing_response() -> None:
+    def respond(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, text="private provider diagnostic")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(EmbeddingProviderError, match="request failed") as error:
+            await OpenAIEmbedder("test-key", client).embed_query("hello")
+
+    assert "private provider diagnostic" not in str(error.value)

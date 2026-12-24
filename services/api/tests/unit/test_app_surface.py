@@ -48,7 +48,11 @@ async def test_security_headers_are_present() -> None:
 
 
 async def test_hsts_is_sent_when_hardened_and_docs_are_disabled() -> None:
-    app = make_app(app_env="production")
+    app = make_app(
+        app_env="production",
+        embedding_provider="openai",
+        openai_api_key=SecretStr("sk-openai-test-value"),
+    )
     async with client_for(app) as client:
         health = await client.get("/health")
         docs = await client.get("/docs")
