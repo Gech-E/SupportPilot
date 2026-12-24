@@ -1,6 +1,6 @@
 """Celery application used by the API dispatcher and worker container."""
 
-from celery import Celery
+from celery import Celery  # type: ignore[import-untyped]
 
 from app.core.config import get_settings
 

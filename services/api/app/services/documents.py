@@ -155,9 +155,7 @@ async def process_document(
         ):
             return
 
-        await session.execute(
-            delete(DocumentChunk).where(DocumentChunk.document_id == document_id)
-        )
+        await session.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
         session.add_all(
             DocumentChunk(
                 workspace_id=workspace_id,
@@ -196,16 +194,12 @@ async def mark_document_failed(
         await session.commit()
 
 
-async def enqueue_document_processing(
-    *, workspace_id: uuid.UUID, document_id: uuid.UUID
-) -> None:
+async def enqueue_document_processing(*, workspace_id: uuid.UUID, document_id: uuid.UUID) -> None:
     """Publish an ID-only task without blocking the API event loop."""
     try:
         from app.workers.tasks import ingest_document_task
 
-        await asyncio.to_thread(
-            ingest_document_task.delay, str(workspace_id), str(document_id)
-        )
+        await asyncio.to_thread(ingest_document_task.delay, str(workspace_id), str(document_id))
     except Exception:
         raise ServiceUnavailableError(DOCUMENT_QUEUE_UNAVAILABLE) from None
 

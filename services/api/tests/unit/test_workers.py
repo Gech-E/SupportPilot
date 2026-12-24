@@ -134,7 +134,7 @@ async def test_worker_processes_with_configured_database_and_embedder(
     assert disposal_count == 2
 
 
-async def test_worker_retries_transient_failure_then_marks_terminal_failure(
+def test_worker_retries_transient_failure_then_marks_terminal_failure(
     worker_modules: tuple[ModuleType, ModuleType], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, tasks_module = worker_modules
