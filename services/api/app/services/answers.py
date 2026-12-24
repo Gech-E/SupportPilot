@@ -30,6 +30,50 @@ _ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 _ANTHROPIC_API_VERSION = "2023-06-01"
 _GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
+_ANSWER_STOP_WORDS = frozenset(
+    {
+        "a",
+        "about",
+        "after",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "can",
+        "do",
+        "does",
+        "for",
+        "from",
+        "how",
+        "i",
+        "in",
+        "is",
+        "it",
+        "me",
+        "my",
+        "of",
+        "on",
+        "or",
+        "the",
+        "their",
+        "there",
+        "this",
+        "to",
+        "was",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "with",
+        "would",
+        "you",
+        "your",
+    }
+)
 _ANSWER_PROMPT = files("app.prompts").joinpath("answer_v1.txt").read_text(encoding="utf-8")
 logger = structlog.get_logger(__name__)
 CitationId = Annotated[str, Field(min_length=2, max_length=3, pattern=r"^C[1-5]$")]
@@ -98,24 +142,45 @@ class AnswerGenerator(Protocol):
 
 
 class MockAnswerGenerator:
-    """Local-only deterministic answerer for smoke testing the cited answer contract."""
+    """Local-only answerer that requires multiple matching details before citing a source."""
 
     async def generate(self, question: str, contexts: list[AnswerContext]) -> GeneratedAnswer:
-        question_terms = {term.casefold() for term in _WORD_RE.findall(question) if len(term) >= 4}
+        question_terms = _answer_terms(question)
+        if len(question_terms) < 2:
+            return GeneratedAnswer(answer="", citation_ids=[], abstain=True)
+
         for context in contexts:
-            source_terms = {
-                term.casefold()
-                for term in _WORD_RE.findall(context.chunk.content)
-                if len(term) >= 4
-            }
-            if question_terms & source_terms:
-                excerpt = context.chunk.content[: min(MAX_ANSWER_CHARS - 30, MAX_SOURCE_CHARS)]
+            passages = [
+                passage.strip()
+                for passage in re.split(r"(?<=[.!?])\s+|[\r\n]+", context.chunk.content)
+                if passage.strip()
+            ]
+            ranked_passages = sorted(
+                (
+                    (len(question_terms & _answer_terms(passage)), passage)
+                    for passage in passages
+                ),
+                reverse=True,
+            )
+            if not ranked_passages:
+                continue
+
+            overlap, passage = ranked_passages[0]
+            if overlap >= 2 and overlap / len(question_terms) >= 0.5:
                 return GeneratedAnswer(
-                    answer=f"The document states: {excerpt}",
+                    answer=passage[:MAX_ANSWER_CHARS],
                     citation_ids=[context.citation_id],
                     abstain=False,
                 )
         return GeneratedAnswer(answer="", citation_ids=[], abstain=True)
+
+
+def _answer_terms(text: str) -> set[str]:
+    return {
+        term.casefold()
+        for term in _WORD_RE.findall(text)
+        if len(term) >= 3 and term.casefold() not in _ANSWER_STOP_WORDS
+    }
 
 
 class _AnthropicContent(BaseModel):
@@ -157,7 +222,13 @@ class AnthropicAnswerGenerator:
             excerpt = context.chunk.content[: min(MAX_SOURCE_CHARS, remaining)]
             if not excerpt:
                 break
-            source_payload.append({"citation_id": context.citation_id, "text": excerpt})
+            source_payload.append(
+                {
+                    "citation_id": context.citation_id,
+                    "filename": context.chunk.filename,
+                    "text": excerpt,
+                }
+            )
             remaining -= len(excerpt)
         payload = {
             "model": self._model,
@@ -230,7 +301,13 @@ class GeminiAnswerGenerator:
             excerpt = context.chunk.content[: min(MAX_SOURCE_CHARS, remaining)]
             if not excerpt:
                 break
-            source_payload.append({"citation_id": context.citation_id, "text": excerpt})
+            source_payload.append(
+                {
+                    "citation_id": context.citation_id,
+                    "filename": context.chunk.filename,
+                    "text": excerpt,
+                }
+            )
             remaining -= len(excerpt)
         payload = {
             "model": self._model,

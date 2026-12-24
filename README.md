@@ -10,7 +10,7 @@ SupportPilot helps a support team answer customer questions from its own documen
 - **Security** — cookie sessions, CSRF checks, workspace membership checks, and PostgreSQL row-level security.
 - **Local stack** — Docker Compose services for PostgreSQL, Redis, migrations, the API, and the document worker.
 
-Each business uses its own workspace, with separate documents, answer activity, website origins, confidence threshold, and accent color. Analytics count answered questions and hand-offs without storing the question text. The answer studio is an internal team dashboard. An embeddable customer widget, stored conversations, and a human inbox are not included yet. Local development uses mock answer and embedding providers; this verifies the flow and is not a measure of production answer quality.
+Each business uses its own workspace, with separate documents, answer activity, website origins, confidence threshold, and accent color. Analytics count answered questions and hand-offs without storing the question text. The answer studio is an internal team dashboard. An embeddable customer widget, stored conversations, and a human inbox are not included yet. By default, local development uses mock answer and embedding providers for offline flow checks; the mock answerer is not a measure of production answer quality. To use Gemini locally, set `ANSWER_PROVIDER=gemini` and provide `GEMINI_API_KEY`. The API sends the retrieved document excerpts and filenames to Gemini when answering.
 
 ## Architecture
 
@@ -103,7 +103,7 @@ Configuration is read from environment variables. `.env.example` documents local
 | `COOKIE_SECURE` | `false` | Use insecure cookies only for local HTTP development |
 | `CORS_ORIGINS` | localhost and 127.0.0.1 web origins | Origins allowed to make credentialed API requests |
 | `EMBEDDING_PROVIDER` | `mock` | Use `openai` for configured production embeddings |
-| `ANSWER_PROVIDER` | `mock` | Use `anthropic` or `gemini` for configured model answers |
+| `ANSWER_PROVIDER` | `mock` | Use `anthropic` or `gemini` for model-generated answers |
 | `OPENAI_API_KEY` | empty | OpenAI key when using OpenAI embeddings |
 | `ANTHROPIC_API_KEY` | empty | Anthropic key when using Anthropic answers |
 | `GEMINI_API_KEY` | empty | Google AI Studio key when using Gemini answers |
