@@ -3,6 +3,8 @@
 import asyncio
 import uuid
 
+from celery import Task
+
 from app.core.config import get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.errors import ServiceUnavailableError
@@ -54,22 +56,21 @@ async def _fail(
     name="supportpilot.documents.ingest",
     max_retries=MAX_INGESTION_RETRIES,
 )
-def ingest_document_task(task: object, workspace_id: str, document_id: str) -> None:
+def ingest_document_task(task: Task, workspace_id: str, document_id: str) -> None:
     """Retry transient worker failures and clear source bytes after a terminal error."""
     workspace_uuid = uuid.UUID(workspace_id)
     document_uuid = uuid.UUID(document_id)
     try:
         asyncio.run(_process(workspace_uuid, document_uuid))
     except Exception as error:
-        retries = getattr(getattr(task, "request"), "retries")
-        max_retries = getattr(task, "max_retries")
+        retries = task.request.retries
+        max_retries = task.max_retries
         if retries < max_retries:
-            retry = getattr(task, "retry")
-            raise retry(exc=error, countdown=min(2**retries, 30))
+            raise task.retry(exc=error, countdown=min(2**retries, 30)) from error
         message = (
             error.message
             if isinstance(error, ServiceUnavailableError)
             else TERMINAL_WORKER_ERROR
         )
         asyncio.run(_fail(workspace_uuid, document_uuid, message))
-        raise error
+        raise
