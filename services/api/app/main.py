@@ -13,7 +13,7 @@ from app.api.routers import answers, auth, documents, health, users, workspaces
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
-from app.core.middleware import RequestContextMiddleware
+from app.core.middleware import RequestBodySizeMiddleware, RequestContextMiddleware
 from app.core.rate_limit import InMemoryRateLimiter
 
 API_PREFIX = "/api/v1"
@@ -62,8 +62,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.limiters = _build_limiters(settings)
 
-    # Added first, so it sits inside the request-context middleware and preflights still get
-    # request ids and security headers.
+    # Add CORS and body limits inside the request-context middleware so all responses, including
+    # rejected oversized requests and preflights, get request ids and security headers.
+    app.add_middleware(RequestBodySizeMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

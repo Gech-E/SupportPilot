@@ -55,12 +55,14 @@ def test_secrets_are_not_exposed_by_repr() -> None:
     rendered = repr(
         build(
             anthropic_api_key=SecretStr("sk-ant-test-secret-value"),
+            gemini_api_key=SecretStr("gemini-test-secret-value"),
             openai_api_key=SecretStr("sk-openai-test-secret-value"),
         )
     )
     assert GOOD_SECRET not in rendered
     assert "u:p@localhost" not in rendered
     assert "sk-ant-test-secret-value" not in rendered
+    assert "gemini-test-secret-value" not in rendered
     assert "sk-openai-test-secret-value" not in rendered
 
 
@@ -73,6 +75,8 @@ def test_rag_settings_defaults() -> None:
     assert settings.answer_provider == "mock"
     assert settings.anthropic_model == "claude-sonnet-5"
     assert settings.anthropic_api_key.get_secret_value() == ""
+    assert settings.gemini_model == "gemini-4-hydrogen"
+    assert settings.gemini_api_key.get_secret_value() == ""
     assert settings.openai_api_key.get_secret_value() == ""
 
 
@@ -122,3 +126,24 @@ def test_anthropic_answer_provider_accepts_a_key() -> None:
         anthropic_api_key=SecretStr("sk-ant-test-value"),
     )
     assert settings.answer_provider == "anthropic"
+
+
+def test_gemini_answer_provider_requires_a_key() -> None:
+    with pytest.raises(ValidationError, match="GEMINI_API_KEY"):
+        build(answer_provider="gemini")
+
+
+def test_hardened_gemini_provider_rejects_placeholder_key() -> None:
+    with pytest.raises(ValidationError, match="must be configured"):
+        build(
+            app_env="production",
+            embedding_provider="openai",
+            openai_api_key=SecretStr("sk-openai-test-value"),
+            answer_provider="gemini",
+            gemini_api_key=SecretStr("CHANGE_ME_gemini_key"),
+        )
+
+
+def test_gemini_answer_provider_accepts_a_key() -> None:
+    settings = build(answer_provider="gemini", gemini_api_key=SecretStr("gemini-test-value"))
+    assert settings.answer_provider == "gemini"

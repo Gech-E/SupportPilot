@@ -14,6 +14,7 @@ from app.services.answers import (
     AnswerGenerator,
     AnswerProviderError,
     AnthropicAnswerGenerator,
+    GeminiAnswerGenerator,
     GeneratedAnswer,
     MockAnswerGenerator,
     RetrievedChunk,
@@ -68,6 +69,11 @@ def test_answer_generator_factory_uses_explicit_provider() -> None:
     assert isinstance(
         get_answer_generator("anthropic", "test-key", "test-model"), AnthropicAnswerGenerator
     )
+    assert isinstance(
+        get_answer_generator("gemini", "test-key", "test-model"), GeminiAnswerGenerator
+    )
+    with pytest.raises(ValueError, match="GEMINI_API_KEY is required"):
+        get_answer_generator("gemini", "", "test-model")
     with pytest.raises(ValueError, match="Unsupported answer provider"):
         get_answer_generator("unknown", "", "test-model")
 
@@ -161,3 +167,54 @@ async def test_anthropic_adapter_rejects_invalid_model_output() -> None:
         generator = AnthropicAnswerGenerator("test-key", "test-model", client)
         with pytest.raises(AnswerProviderError, match="request failed"):
             await generator.generate("question", [_context()])
+
+
+@pytest.mark.asyncio
+async def test_gemini_adapter_sends_bounded_context_and_parses_structured_output() -> None:
+    source_characters = 0
+    request_headers: httpx.Headers | None = None
+    request_payload: dict[str, object] = {}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal source_characters, request_headers, request_payload
+        request_headers = request.headers
+        request_payload = json.loads(request.content)
+        user_input = json.loads(str(request_payload["input"]))
+        sources = user_input["sources"]
+        assert isinstance(sources, list)
+        source_characters = sum(len(source["text"]) for source in sources)
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": '{"answer":"Reset it.","citation_ids":["C1"],"abstain":false}',
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        generator = GeminiAnswerGenerator("test-key", "gemini-test", client)
+        contexts = [_context(f"C{index}", "support detail " * 500) for index in range(1, 6)]
+        result = await generator.generate("How do I reset?", contexts)
+
+    assert result.answer == "Reset it."
+    assert result.citation_ids == ["C1"]
+    assert source_characters <= MAX_CONTEXT_CHARS
+    assert request_headers is not None
+    assert request_headers["x-goog-api-key"] == "test-key"
+    assert request_payload["model"] == "gemini-test"
+    assert request_payload["store"] is False
+    assert request_payload["generation_config"] == {
+        "max_output_tokens": 700,
+        "thinking_level": "low",
+    }
+    assert request_payload["response_format"]["mime_type"] == "application/json"

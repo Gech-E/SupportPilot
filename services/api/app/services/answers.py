@@ -11,6 +11,7 @@ from importlib.resources import files
 from typing import Annotated, Literal, Protocol
 
 import httpx
+import structlog
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,9 +28,24 @@ MAX_SOURCE_CHARS = 2_400
 MAX_ANSWER_CHARS = 2_000
 _ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 _ANTHROPIC_API_VERSION = "2023-06-01"
+_GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
 _ANSWER_PROMPT = files("app.prompts").joinpath("answer_v1.txt").read_text(encoding="utf-8")
+logger = structlog.get_logger(__name__)
 CitationId = Annotated[str, Field(min_length=2, max_length=3, pattern=r"^C[1-5]$")]
+_GEMINI_ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string"},
+        "citation_ids": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["C1", "C2", "C3", "C4", "C5"]},
+        },
+        "abstain": {"type": "boolean"},
+    },
+    "required": ["answer", "citation_ids", "abstain"],
+    "additionalProperties": False,
+}
 
 
 class AnswerProviderError(Exception):
@@ -111,6 +127,21 @@ class _AnthropicResponse(BaseModel):
     content: list[_AnthropicContent]
 
 
+class _GeminiContent(BaseModel):
+    type: str
+    text: str | None = None
+
+
+class _GeminiStep(BaseModel):
+    type: str
+    content: list[_GeminiContent] = Field(default_factory=list)
+
+
+class _GeminiResponse(BaseModel):
+    status: str
+    steps: list[_GeminiStep]
+
+
 class AnthropicAnswerGenerator:
     """Bounded Anthropic Messages API adapter with strict output validation."""
 
@@ -165,6 +196,14 @@ class AnthropicAnswerGenerator:
                 raise AnswerProviderError("Answer provider returned an invalid response.")
             result = GeneratedAnswer.model_validate_json(text)
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
+            logger.warning(
+                "answer_provider_request_failed",
+                provider="anthropic",
+                error_type=type(exc).__name__,
+                status_code=(
+                    exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                ),
+            )
             raise AnswerProviderError("Answer provider request failed.") from exc
         return result
 
@@ -176,6 +215,85 @@ class AnthropicAnswerGenerator:
         }
 
 
+class GeminiAnswerGenerator:
+    """Stateless Gemini Interactions adapter with bounded, citation-validated output."""
+
+    def __init__(self, api_key: str, model: str, client: httpx.AsyncClient | None = None) -> None:
+        self._api_key = api_key
+        self._model = model
+        self._client = client
+
+    async def generate(self, question: str, contexts: list[AnswerContext]) -> GeneratedAnswer:
+        source_payload: list[dict[str, str]] = []
+        remaining = MAX_CONTEXT_CHARS
+        for context in contexts:
+            excerpt = context.chunk.content[: min(MAX_SOURCE_CHARS, remaining)]
+            if not excerpt:
+                break
+            source_payload.append({"citation_id": context.citation_id, "text": excerpt})
+            remaining -= len(excerpt)
+        payload = {
+            "model": self._model,
+            "store": False,
+            "system_instruction": _ANSWER_PROMPT,
+            "input": json.dumps(
+                {"question": question, "sources": source_payload}, ensure_ascii=False
+            ),
+            "generation_config": {"max_output_tokens": 700, "thinking_level": "low"},
+            "response_format": {
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": _GEMINI_ANSWER_SCHEMA,
+            },
+        }
+        try:
+            if self._client is None:
+                timeout = httpx.Timeout(45.0, connect=5.0)
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    response = await client.post(
+                        _GEMINI_INTERACTIONS_URL,
+                        headers=self._headers(),
+                        json=payload,
+                    )
+            else:
+                response = await self._client.post(
+                    _GEMINI_INTERACTIONS_URL,
+                    headers=self._headers(),
+                    json=payload,
+                )
+            response.raise_for_status()
+            interaction = _GeminiResponse.model_validate(response.json())
+            if interaction.status != "completed":
+                raise AnswerProviderError("Answer provider returned an incomplete response.")
+            text = next(
+                (
+                    content.text
+                    for step in reversed(interaction.steps)
+                    if step.type == "model_output"
+                    for content in reversed(step.content)
+                    if content.type == "text" and content.text
+                ),
+                None,
+            )
+            if text is None:
+                raise AnswerProviderError("Answer provider returned an invalid response.")
+            result = GeneratedAnswer.model_validate_json(text)
+        except (httpx.HTTPError, ValidationError, ValueError) as exc:
+            logger.warning(
+                "answer_provider_request_failed",
+                provider="gemini",
+                error_type=type(exc).__name__,
+                status_code=(
+                    exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                ),
+            )
+            raise AnswerProviderError("Answer provider request failed.") from exc
+        return result
+
+    def _headers(self) -> dict[str, str]:
+        return {"x-goog-api-key": self._api_key, "content-type": "application/json"}
+
+
 def get_answer_generator(provider: str, api_key: str, model: str) -> AnswerGenerator:
     """Build the configured answer provider; never silently fall back to mock in production."""
     if provider == "mock":
@@ -184,6 +302,10 @@ def get_answer_generator(provider: str, api_key: str, model: str) -> AnswerGener
         return AnthropicAnswerGenerator(api_key, model)
     if provider == "anthropic":
         raise ValueError("ANTHROPIC_API_KEY is required when ANSWER_PROVIDER=anthropic")
+    if provider == "gemini" and api_key.strip():
+        return GeminiAnswerGenerator(api_key, model)
+    if provider == "gemini":
+        raise ValueError("GEMINI_API_KEY is required when ANSWER_PROVIDER=gemini")
     raise ValueError("Unsupported answer provider.")
 
 

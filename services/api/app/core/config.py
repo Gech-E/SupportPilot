@@ -39,11 +39,13 @@ class Settings(BaseSettings):
     # Async job queue (Celery & Redis)
     redis_url: str = "redis://127.0.0.1:6379/0"
 
-    # LLM and embeddings. Anthropic powers answers; OpenAI is the configured embedding provider.
+    # Answer generation providers and the OpenAI embedding provider.
     anthropic_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    gemini_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
     openai_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
-    answer_provider: Literal["mock", "anthropic"] = "mock"
+    answer_provider: Literal["mock", "anthropic", "gemini"] = "mock"
     anthropic_model: str = Field(default="claude-sonnet-5", min_length=1, max_length=128)
+    gemini_model: str = Field(default="gemini-4-hydrogen", min_length=1, max_length=128)
     embedding_provider: Literal["mock", "openai"] = "mock"
 
     @property
@@ -86,12 +88,20 @@ class Settings(BaseSettings):
             and not self.anthropic_api_key.get_secret_value().strip()
         ):
             raise ValueError("ANTHROPIC_API_KEY is required when ANSWER_PROVIDER=anthropic")
+        if self.answer_provider == "gemini" and not self.gemini_api_key.get_secret_value().strip():
+            raise ValueError("GEMINI_API_KEY is required when ANSWER_PROVIDER=gemini")
         if (
             self.is_hardened
             and self.answer_provider == "anthropic"
             and _PLACEHOLDER_MARKER in self.anthropic_api_key.get_secret_value()
         ):
             raise ValueError("ANTHROPIC_API_KEY must be configured in staging and production")
+        if (
+            self.is_hardened
+            and self.answer_provider == "gemini"
+            and _PLACEHOLDER_MARKER in self.gemini_api_key.get_secret_value()
+        ):
+            raise ValueError("GEMINI_API_KEY must be configured in staging and production")
         return self
 
 

@@ -33,9 +33,10 @@ remain planned work.
 
 - Run migrations as the owner role and the API as `supportpilot_app`. In production use a managed
   PostgreSQL where the owner is **not** a superuser; superusers bypass row-level security.
-- With `ANSWER_PROVIDER=anthropic`, customer questions and retrieved workspace excerpts are sent to
-  Anthropic for answer generation. Review the provider's data handling terms before enabling it for
-  customer documents.
+- With `ANSWER_PROVIDER=anthropic` or `ANSWER_PROVIDER=gemini`, customer questions and retrieved
+  workspace excerpts are sent to the configured model provider for answer generation. Review the
+  provider's data handling terms before enabling it for customer documents. Gemini interactions use
+  `store=false` to request stateless processing.
 - Rotate `SESSION_SECRET` to invalidate every session at once.
 - Behind a reverse proxy, configure trusted proxy headers deliberately so rate limiting sees the real
   client address, and terminate TLS there (HSTS is sent when `APP_ENV` is staging or production).
