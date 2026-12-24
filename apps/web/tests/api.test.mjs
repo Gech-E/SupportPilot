@@ -38,6 +38,25 @@ test("document uploads leave multipart content type to the browser", async () =>
   assert.equal("Content-Type" in capturedHeaders, false);
 });
 
+test("workspace settings and analytics use workspace scoped routes", async () => {
+  const requests = [];
+  const client = createApiClient({
+    getCsrfToken: () => "csrf-test-token",
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      return Response.json({ id: "workspace-id" });
+    },
+  });
+
+  await client.updateWorkspace("workspace-id", { brand_color: "sage" });
+  await client.workspaceAnalytics("workspace-id", 7);
+
+  assert.equal(requests[0].url, "http://127.0.0.1:8000/api/v1/workspaces/workspace-id");
+  assert.equal(requests[0].options.method, "PATCH");
+  assert.equal(requests[0].options.headers["X-CSRF-Token"], "csrf-test-token");
+  assert.equal(requests[1].url, "http://127.0.0.1:8000/api/v1/workspaces/workspace-id/analytics?days=7");
+});
+
 test("API errors preserve the safe server message and code", async () => {
   const client = createApiClient({
     fetchImpl: async () => Response.json({

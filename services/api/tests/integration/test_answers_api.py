@@ -52,6 +52,30 @@ async def test_member_gets_workspace_scoped_cited_answer(
         "SELECT status FROM documents WHERE id = $1", document_id
     )
     assert status == DocumentStatus.INDEXED
+    analytics = (await client.get(f"/api/v1/workspaces/{workspace['id']}/analytics")).json()
+    assert analytics["total_questions"] == 1
+    assert analytics["answered"] == 1
+    assert analytics["handoffs"] == 0
+    assert analytics["answer_rate"] == 1
+    assert analytics["daily"][0]["answered"] == 1
+
+    updated = await client.patch(
+        f"/api/v1/workspaces/{workspace['id']}",
+        json={"confidence_threshold": 1.0},
+        headers=csrf_headers(client),
+    )
+    assert updated.status_code == 200
+    above_threshold = await client.post(
+        f"/api/v1/workspaces/{workspace['id']}/answers",
+        json={"question": "How do I reset my account password?"},
+        headers=csrf_headers(client),
+    )
+    assert above_threshold.status_code == 200
+    assert above_threshold.json()["status"] == "insufficient_evidence"
+    analytics = (await client.get(f"/api/v1/workspaces/{workspace['id']}/analytics")).json()
+    assert analytics["total_questions"] == 2
+    assert analytics["answered"] == 1
+    assert analytics["handoffs"] == 1
 
 
 async def test_answer_endpoint_abstains_without_indexed_evidence(client: AsyncClient) -> None:
@@ -71,6 +95,10 @@ async def test_answer_endpoint_abstains_without_indexed_evidence(client: AsyncCl
         "citations": [],
         "handoff_required": True,
     }
+    analytics = (await client.get(f"/api/v1/workspaces/{workspace['id']}/analytics")).json()
+    assert analytics["total_questions"] == 1
+    assert analytics["answered"] == 0
+    assert analytics["handoffs"] == 1
 
 
 async def test_answers_require_authentication_and_csrf(client: AsyncClient) -> None:

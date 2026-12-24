@@ -424,6 +424,31 @@ async def test_documents_and_chunks_are_isolated_by_workspace(
         assert [r["document_id"] for r in chunks_b] == [doc_b]
 
 
+async def test_answer_analytics_are_isolated_by_workspace(
+    admin_connection: asyncpg.Connection, app_pool: asyncpg.Pool
+) -> None:
+    await admin_connection.execute(
+        "INSERT INTO answer_events (workspace_id, outcome, citation_count) "
+        "VALUES ($1, 'answered', 1), ($2, 'insufficient_evidence', 0)",
+        WORKSPACE_A,
+        WORKSPACE_B,
+    )
+    async with as_app(app_pool, workspace=WORKSPACE_A) as connection:
+        rows = await connection.fetch("SELECT workspace_id, outcome FROM answer_events")
+        assert [(row["workspace_id"], row["outcome"]) for row in rows] == [
+            (WORKSPACE_A, "answered")
+        ]
+    async with as_app(app_pool, workspace=WORKSPACE_A) as connection:
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await connection.execute(
+                "INSERT INTO answer_events (workspace_id, outcome) VALUES ($1, 'answered')",
+                WORKSPACE_B,
+            )
+    async with as_app(app_pool, workspace=WORKSPACE_A) as connection:
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await connection.execute("UPDATE answer_events SET outcome = 'answered'")
+
+
 async def test_cannot_insert_or_modify_document_for_another_workspace(
     admin_connection: asyncpg.Connection, app_pool: asyncpg.Pool
 ) -> None:

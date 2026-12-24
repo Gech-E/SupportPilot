@@ -14,7 +14,8 @@ async def test_creating_a_workspace_makes_the_creator_its_owner(client: AsyncCli
     assert workspace["name"] == "Acme Bakery"
     assert workspace["public_key"].startswith("wk_live_")
     assert workspace["allowed_origins"] == []
-    assert workspace["confidence_threshold"] == 0.55
+    assert workspace["confidence_threshold"] == 0.35
+    assert workspace["brand_color"] == "sand"
     me = await client.get("/api/v1/me")
     assert me.json()["workspaces"] == [
         {"id": workspace["id"], "name": "Acme Bakery", "role": "owner"}
@@ -75,6 +76,7 @@ async def test_an_owner_can_update_settings(client: AsyncClient) -> None:
             "allowed_origins": ["HTTPS://Shop.Example.com", "https://shop.example.com"],
             "confidence_threshold": 0.7,
             "daily_token_budget": 100000,
+            "brand_color": "sage",
         },
         headers=csrf_headers(client),
     )
@@ -85,6 +87,7 @@ async def test_an_owner_can_update_settings(client: AsyncClient) -> None:
     assert updated["allowed_origins"] == ["https://shop.example.com"]
     assert updated["confidence_threshold"] == 0.7
     assert updated["daily_token_budget"] == 100000
+    assert updated["brand_color"] == "sage"
 
     persisted = (await client.get(f"/api/v1/workspaces/{workspace['id']}")).json()
     assert persisted == updated
@@ -123,6 +126,7 @@ async def test_invalid_updates_are_rejected(client: AsyncClient) -> None:
         {"name": None},
         {"allowed_origins": ["https://example.com/path"]},
         {"allowed_origins": ["*"]},
+        {"brand_color": "neon"},
         {"public_key": "wk_live_chosen_by_attacker"},  # not an updatable field
         {"id": "00000000-0000-0000-0000-000000000000"},
     ]
