@@ -4,7 +4,7 @@ SupportPilot helps a support team answer customer questions from its own documen
 
 ## What is included
 
-- **Web dashboard** — account signup and login, workspace setup and selection, document upload, cited answers, handoff indicators, and persistent light or dark theme.
+- **Web app** — a concise landing page, account signup and login, workspace setup and selection, document upload, cited answers, handoff indicators, and persistent light or dark theme.
 - **API** — FastAPI routes for authentication, workspace access, document ingestion, and answers.
 - **Knowledge pipeline** — background PDF, text, and Markdown parsing, chunking, embeddings, and workspace-scoped retrieval with PostgreSQL and pgvector.
 - **Security** — cookie sessions, CSRF checks, workspace membership checks, and PostgreSQL row-level security.
