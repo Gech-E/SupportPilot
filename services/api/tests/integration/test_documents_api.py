@@ -3,14 +3,20 @@ from collections.abc import Callable
 from typing import Any
 
 import asyncpg
+import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 
+from app.core.errors import ServiceUnavailableError
+from app.models.document import DocumentStatus
+from app.services.documents import process_document
+from app.services.embeddings import MockEmbedder
 from app.services.parser import MAX_DOCUMENT_BYTES
 from tests.integration.helpers import create_workspace, csrf_headers, signup
 
 
-async def test_owner_can_upload_and_list_indexed_document(
-    client: AsyncClient, admin_connection: asyncpg.Connection
+async def test_owner_can_upload_and_worker_indexes_document(
+    app: FastAPI, client: AsyncClient, admin_connection: asyncpg.Connection
 ) -> None:
     await signup(client)
     workspace = await create_workspace(client)
@@ -21,20 +27,94 @@ async def test_owner_can_upload_and_list_indexed_document(
         headers=csrf_headers(client),
     )
 
-    assert uploaded.status_code == 201
+    assert uploaded.status_code == 202
     document = uploaded.json()
     assert document["filename"] == "guide.txt"
     assert document["content_type"] == "text/plain"
-    assert document["status"] == "indexed"
+    assert document["status"] == "pending"
+    assert "source_content" not in document
     assert document["size_bytes"] == len(b"Reset a password from account settings.")
-    chunk_count = await admin_connection.fetchval(
-        "SELECT count(*) FROM document_chunks WHERE document_id = $1",
-        uuid.UUID(document["id"]),
+    document_uuid = uuid.UUID(document["id"])
+    stored_source = await admin_connection.fetchval(
+        "SELECT source_content FROM documents WHERE id = $1", document_uuid
     )
-    assert chunk_count > 0
+    assert stored_source == b"Reset a password from account settings."
+
+    await process_document(
+        app.state.session_factory,
+        workspace_id=uuid.UUID(workspace["id"]),
+        document_id=document_uuid,
+        embedder=MockEmbedder(),
+    )
 
     listed = await client.get(f"/api/v1/workspaces/{workspace['id']}/documents")
+    assert listed.json()[0]["status"] == DocumentStatus.INDEXED
+    chunk_count = await admin_connection.fetchval(
+        "SELECT count(*) FROM document_chunks WHERE document_id = $1",
+        document_uuid,
+    )
+    assert chunk_count > 0
     assert [item["id"] for item in listed.json()] == [document["id"]]
+    cleared_source = await admin_connection.fetchval(
+        "SELECT source_content FROM documents WHERE id = $1", document_uuid
+    )
+    assert cleared_source is None
+
+
+async def test_worker_marks_unreadable_upload_failed_and_discards_source(
+    app: FastAPI, client: AsyncClient, admin_connection: asyncpg.Connection
+) -> None:
+    await signup(client)
+    workspace = await create_workspace(client)
+    uploaded = await client.post(
+        f"/api/v1/workspaces/{workspace['id']}/documents",
+        files={"file": ("corrupt.pdf", b"%PDF-1.4 corrupt content", "application/pdf")},
+        headers=csrf_headers(client),
+    )
+    assert uploaded.status_code == 202
+    document_id = uuid.UUID(uploaded.json()["id"])
+
+    await process_document(
+        app.state.session_factory,
+        workspace_id=uuid.UUID(workspace["id"]),
+        document_id=document_id,
+        embedder=MockEmbedder(),
+    )
+
+    listed = await client.get(f"/api/v1/workspaces/{workspace['id']}/documents")
+    assert listed.json()[0]["status"] == DocumentStatus.FAILED
+    assert listed.json()[0]["error_message"]
+    cleared_source = await admin_connection.fetchval(
+        "SELECT source_content FROM documents WHERE id = $1", document_id
+    )
+    assert cleared_source is None
+
+
+async def test_upload_is_marked_failed_when_queue_is_unavailable(
+    client: AsyncClient,
+    admin_connection: asyncpg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await signup(client)
+    workspace = await create_workspace(client)
+
+    async def reject_enqueue(**_: object) -> None:
+        raise ServiceUnavailableError("Document processing is temporarily unavailable.")
+
+    monkeypatch.setattr("app.services.documents.enqueue_document_processing", reject_enqueue)
+    response = await client.post(
+        f"/api/v1/workspaces/{workspace['id']}/documents",
+        files={"file": ("guide.txt", b"Reset a password from account settings.", "text/plain")},
+        headers=csrf_headers(client),
+    )
+
+    assert response.status_code == 503
+    document = await admin_connection.fetchrow(
+        "SELECT status, source_content FROM documents WHERE workspace_id = $1",
+        uuid.UUID(workspace["id"]),
+    )
+    assert document["status"] == DocumentStatus.FAILED
+    assert document["source_content"] is None
 
 
 async def test_document_upload_validates_csrf_and_file_type(client: AsyncClient) -> None:

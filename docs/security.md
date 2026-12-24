@@ -19,7 +19,7 @@ output exfiltration and cost abuse) will be implemented with retrieval and answe
 | Information leakage in errors | One error shape; no internals; validation errors never echo values | API tests |
 | Misconfiguration in production | Startup refuses short or placeholder secrets and insecure cookies; docs disabled | `tests/unit/test_config.py` |
 | Compromised dependency | Dependabot, `pip-audit` in CI, secret scanning in CI | CI pipeline |
-| Malicious or oversized document upload | Owner-only upload, strict MIME/extension allow-list, 10 MB limit, bounded PDF pages and extracted text, and no persistent raw upload | Document API and parser tests |
+| Malicious or oversized document upload | Owner-only upload, strict MIME/extension allow-list, 10 MB limit, bounded PDF pages and extracted text; temporary bytes are protected by document RLS and cleared on success or terminal failure | Document API, worker and parser tests |
 | Cross-tenant knowledge-base access | Forced RLS on documents and chunks, plus workspace membership dependency | `tests/integration/test_rls.py` and document API tests |
 | Container breakout or tampering | Non-root user, read-only filesystem, all capabilities dropped, no-new-privileges | `docker-compose.yml` |
 
@@ -39,6 +39,6 @@ Open a private security advisory on the repository rather than a public issue.
 
 - Stateless sessions cannot be revoked before expiry (60 minutes by default).
 - The login rate limiter is per process; use the Redis-backed limiter before running replicas.
-- Document processing is synchronous; move it to the configured Celery worker before scaling uploads.
+- Celery ingestion uses Redis and retries worker failures three times. A transactional outbox is not yet implemented, so a process crash between the document commit and task publish can leave a pending upload; recovery and re-enqueue are not automated.
 - No email verification or password reset yet.
 - No audit log yet; planned with the inbox in milestone 4.
