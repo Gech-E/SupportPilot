@@ -7,6 +7,13 @@ import { createThemeController } from "./theme.js";
 
 const root = document.querySelector("#app");
 const theme = createThemeController();
+const WORKSPACE_PAGES = new Set(["overview", "answers", "knowledge", "analytics", "settings"]);
+
+function pageFromHash(hash) {
+  const page = hash.replace(/^#/, "");
+  return WORKSPACE_PAGES.has(page) ? page : "overview";
+}
+
 const state = {
   authMode: "landing",
   authError: "",
@@ -15,11 +22,10 @@ const state = {
   workspace: null,
   documents: [],
   messages: [],
-  answerCount: 0,
-  handoffCount: 0,
   answerPending: false,
   analytics: null,
   analyticsDays: 30,
+  activePage: pageFromHash(window.location.hash),
   notice: "",
   setupError: "",
 };
@@ -70,23 +76,6 @@ function bindEvents() {
   });
   document.querySelectorAll("[data-action='logout']").forEach((button) => {
     button.addEventListener("click", handleLogout);
-  });
-  document.querySelectorAll(".nav-item[href^='#']").forEach((link) => {
-    link.addEventListener("click", () => {
-      document.querySelectorAll(".nav-item").forEach((item) => item.classList.remove("active"));
-      link.classList.add("active");
-      link.setAttribute("aria-current", "page");
-      document.querySelectorAll(".nav-item").forEach((item) => {
-        if (item !== link) item.removeAttribute("aria-current");
-      });
-    });
-  });
-  const currentHash = window.location.hash || "#overview";
-  document.querySelectorAll(".nav-item[href^='#']").forEach((link) => {
-    const active = link.getAttribute("href") === currentHash;
-    link.classList.toggle("active", active);
-    if (active) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
   });
   const uploadZone = document.querySelector(".upload-zone");
   uploadZone?.addEventListener("keydown", (event) => {
@@ -144,8 +133,6 @@ async function loadSession() {
 async function selectWorkspace(workspace, shouldRender = true) {
   state.workspace = workspace;
   state.messages = [];
-  state.answerCount = 0;
-  state.handoffCount = 0;
   state.answerPending = false;
   state.analytics = null;
   state.notice = "";
@@ -206,9 +193,6 @@ async function handleSaveSettings(event) {
     state.notice = errorMessage(error);
   }
   render();
-  if (state.notice === "Workspace settings saved.") {
-    document.querySelector("#settings-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
 }
 
 async function handleCreateWorkspace(event) {
@@ -218,6 +202,8 @@ async function handleCreateWorkspace(event) {
   submit.disabled = true;
   submit.textContent = "Creating workspace…";
   state.setupError = "";
+  state.activePage = "overview";
+  if (window.location.hash !== "#overview") window.location.hash = "#overview";
   try {
     const created = await api.createWorkspace({
       name: String(new FormData(form).get("name") ?? "").trim(),
@@ -242,7 +228,6 @@ async function handleQuestion(event) {
   const responseIndex = state.messages.length + 1;
   state.messages.push({ kind: "question", text: question });
   state.messages.push({ kind: "answer", loading: true });
-  state.answerCount += 1;
   state.answerPending = true;
   input.value = "";
   send.disabled = true;
@@ -251,7 +236,6 @@ async function handleQuestion(event) {
   try {
     const result = await api.answer(state.workspace.id, question);
     state.messages[responseIndex] = { kind: "answer", result };
-    if (result.status === "insufficient_evidence") state.handoffCount += 1;
     try {
       state.analytics = await api.workspaceAnalytics(state.workspace.id, state.analyticsDays);
     } catch {
@@ -338,13 +322,8 @@ async function handleLogout() {
 
 async function start() {
   window.addEventListener("hashchange", () => {
-    const current = window.location.hash || "#overview";
-    document.querySelectorAll(".nav-item").forEach((item) => {
-      const active = item.getAttribute("href") === current;
-      item.classList.toggle("active", active);
-      if (active) item.setAttribute("aria-current", "page");
-      else item.removeAttribute("aria-current");
-    });
+    state.activePage = pageFromHash(window.location.hash);
+    if (state.user && state.workspace) render();
   });
   render();
   try {

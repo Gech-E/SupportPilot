@@ -27,7 +27,7 @@ Browser (apps/web) ── HTTP + cookie session ──▶ FastAPI (services/api)
 
 The web app is a small, dependency-free JavaScript application. It talks to the API at port `8000`; the local web server uses port `5173`. API routes, business logic, and persistence stay in the backend layers. PostgreSQL row-level security provides tenant isolation in addition to API authorization.
 
-The workspace selector switches the active business. Sidebar links jump to Overview, Answer studio, Knowledge base, Analytics, and Workspace settings. Workspace owners can edit the business name, accent color, answer threshold, and allowed widget origins; agents can view those settings. The answer threshold controls when retrieved sources qualify for generated answers. Analytics are isolated by workspace and show question outcomes over 7, 30, or 90 days.
+The workspace selector switches the active business. Sidebar links open separate Overview, Answer studio, Knowledge base, Analytics, and Workspace settings pages. Workspace owners can edit the business name, accent color, answer threshold, and allowed widget origins; agents can view those settings. The answer threshold controls when retrieved sources qualify for generated answers. Analytics are isolated by workspace and show question outcomes over 7, 30, or 90 days.
 
 ## Requirements
 
