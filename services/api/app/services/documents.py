@@ -199,9 +199,7 @@ async def enqueue_document_processing(*, workspace_id: uuid.UUID, document_id: u
     try:
         from app.workers.tasks import ingest_document_task
 
-        await asyncio.to_thread(
-            ingest_document_task.delay, str(workspace_id), str(document_id)
-        )
+        await asyncio.to_thread(ingest_document_task.delay, str(workspace_id), str(document_id))
     except Exception:
         raise ServiceUnavailableError(DOCUMENT_QUEUE_UNAVAILABLE) from None
 
