@@ -3,7 +3,7 @@ name: supportpilot
 # Required variables come from .env (copy .env.example). Compose refuses to start if one is missing.
 services:
   db:
-    # pgvector image: vector search arrives in milestone 2, so the database is ready for it.
+    # pgvector backs workspace-scoped nearest-neighbor retrieval.
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
@@ -40,10 +40,16 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       CORS_ORIGINS: ${CORS_ORIGINS:-[]}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
+      ANSWER_PROVIDER: ${ANSWER_PROVIDER:-mock}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-mock}
+      ANSWER_MAX_ATTEMPTS: ${ANSWER_MAX_ATTEMPTS:-30}
+      ANSWER_WINDOW_SECONDS: ${ANSWER_WINDOW_SECONDS:-60}
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -84,6 +90,11 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "celery", "-A", "app.workers.celery_app", "inspect", "ping", "--timeout=3"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     read_only: true
     tmpfs:
       - /tmp

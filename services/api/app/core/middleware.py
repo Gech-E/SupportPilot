@@ -6,6 +6,7 @@ For every HTTP request it:
 * logs one structured line when the request completes (method, path, status, duration only).
 """
 
+import json
 import re
 import time
 import uuid
@@ -13,6 +14,11 @@ import uuid
 import structlog
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.limits import (
+    MAX_ANSWER_REQUEST_BYTES,
+    MAX_DOCUMENT_REQUEST_BYTES,
+)
 
 logger = structlog.get_logger()
 
@@ -89,3 +95,97 @@ class RequestContextMiddleware:
         if self._hsts:
             headers["Strict-Transport-Security"] = _HSTS
         return headers
+
+
+class RequestBodySizeMiddleware:
+    """Limit answer and document request bodies before route parsing or file spooling."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        limit = self._limit_for(scope)
+        if limit is None:
+            await self.app(scope, receive, send)
+            return
+
+        declared_length = next(
+            (value for name, value in scope.get("headers", ()) if name == b"content-length"),
+            None,
+        )
+        if declared_length is not None:
+            try:
+                if int(declared_length) > limit:
+                    await self._reject(scope, send)
+                    return
+            except ValueError:
+                pass
+
+        received_bytes = 0
+        response_started = False
+
+        async def receive_with_limit() -> Message:
+            nonlocal received_bytes
+            message = await receive()
+            if message["type"] == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > limit:
+                    raise _RequestBodyTooLarge
+            return message
+
+        async def track_response(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive_with_limit, track_response)
+        except _RequestBodyTooLarge:
+            if not response_started:
+                await self._reject(scope, send)
+
+    @staticmethod
+    def _limit_for(scope: Scope) -> int | None:
+        if scope.get("method") != "POST":
+            return None
+        segments = scope["path"].strip("/").split("/")
+        if len(segments) != 5 or segments[:3] != ["api", "v1", "workspaces"]:
+            return None
+        if segments[4] == "answers":
+            return MAX_ANSWER_REQUEST_BYTES
+        if segments[4] == "documents":
+            return MAX_DOCUMENT_REQUEST_BYTES
+        return None
+
+    @staticmethod
+    async def _reject(scope: Scope, send: Send) -> None:
+        request_id = scope.get("state", {}).get("request_id", "")
+        body = json.dumps(
+            {
+                "error": {
+                    "code": "request_too_large",
+                    "message": "The request body exceeds the allowed size.",
+                    "request_id": request_id,
+                }
+            }
+        ).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+
+class _RequestBodyTooLarge(Exception):
+    """Raised internally when a streamed request exceeds its route limit."""

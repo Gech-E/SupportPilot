@@ -19,10 +19,10 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from app.core.errors import BadRequestError
+from app.core.limits import MAX_DOCUMENT_BYTES
 
-MAX_DOCUMENT_BYTES: Final[int] = 10 * 1024 * 1024  # 10 MB
-MAX_PDF_PAGES: Final[int] = 200
-MAX_EXTRACTED_CHARACTERS: Final[int] = 2_000_000
+MAX_PDF_PAGES = 200
+MAX_EXTRACTED_CHARACTERS = 2_000_000
 
 SUPPORTED_MIME_TYPES: Final[set[str]] = {
     "text/plain",

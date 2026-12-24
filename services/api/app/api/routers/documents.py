@@ -7,20 +7,17 @@ from fastapi import APIRouter, Depends, File, Response, UploadFile
 
 from app.api.deps import OwnerAccessDep, SessionDep, WorkspaceAccessDep, verify_csrf
 from app.core.errors import BadRequestError, ServiceUnavailableError
+from app.core.limits import MAX_DOCUMENT_BYTES
 from app.schemas.document import DocumentOut
 from app.services import documents as document_service
-from app.services.parser import MAX_DOCUMENT_BYTES
 
 router = APIRouter(prefix="/workspaces", tags=["documents"], dependencies=[Depends(verify_csrf)])
-UPLOAD_REQUEST_OVERHEAD_BYTES = 64 * 1024
 
 
 @router.post(
     "/{workspace_id}/documents",
     response_model=DocumentOut,
     status_code=202,
-    max_body_size=MAX_DOCUMENT_BYTES + UPLOAD_REQUEST_OVERHEAD_BYTES,
-    form_limits={"max_files": 1, "max_fields": 0},
 )
 async def upload_document(
     file: Annotated[UploadFile, File()],

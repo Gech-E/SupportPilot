@@ -8,13 +8,11 @@ from app.services import answers as answer_service
 from app.services.embeddings import get_embedder
 
 router = APIRouter(prefix="/workspaces", tags=["answers"], dependencies=[Depends(verify_csrf)])
-ANSWER_REQUEST_MAX_BYTES = 16 * 1024
 
 
 @router.post(
     "/{workspace_id}/answers",
     response_model=AnswerOut,
-    max_body_size=ANSWER_REQUEST_MAX_BYTES,
 )
 async def answer_workspace_question(
     request: AnswerIn,
@@ -24,10 +22,14 @@ async def answer_workspace_question(
     limiters: LimitersDep,
 ) -> AnswerOut:
     limiters.answers.check(str(access.user.id))
+    if settings.answer_provider == "gemini":
+        answer_api_key = settings.gemini_api_key.get_secret_value()
+        answer_model = settings.gemini_model
+    else:
+        answer_api_key = settings.anthropic_api_key.get_secret_value()
+        answer_model = settings.anthropic_model
     generator = answer_service.get_answer_generator(
-        settings.answer_provider,
-        settings.anthropic_api_key.get_secret_value(),
-        settings.anthropic_model,
+        settings.answer_provider, answer_api_key, answer_model
     )
     result = await answer_service.answer_question(
         session,

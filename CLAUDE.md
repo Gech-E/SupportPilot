@@ -9,8 +9,8 @@ Multi-tenant SaaS: a business uploads its docs and gets an embeddable chat widge
 | Path | What lives there |
 | --- | --- |
 | `services/api/` | FastAPI backend (Python 3.12+), Alembic migrations, tests. See `services/api/CLAUDE.md` |
-| `apps/web/` | Next.js dashboard (not started: milestone 2+) |
-| `apps/widget/` | Embeddable chat widget (not started) |
+| `apps/web/` | Dependency-free JavaScript dashboard, static server, and web tests |
+| `apps/widget/` | Reserved for a future embeddable customer chat widget |
 | `infra/` | Docker, Postgres role bootstrap, deploy config |
 | `.claude/skills/` | Project skills: use them for the tasks they describe |
 | `docs/` | Architecture decision records, security notes |
@@ -86,7 +86,9 @@ These apply to every change. If a task seems to need breaking one, stop and ask.
 
 Milestones 1 (foundation) and 2 (RAG core) are implemented: the document API parses, chunks and
 indexes uploads into pgvector with workspace RLS, and members can retrieve and ask for cited answers.
-Milestone 3 (the widget) is next.
+The internal web dashboard now covers account access, workspace setup, document upload, and cited
+answers. The embeddable customer widget, persisted conversations, and team handoff inbox remain future
+work.
 
 Verification state when milestone 1 was written (re-run everything before trusting it):
 the migration (upgrade, downgrade, re-upgrade) and 18 row-level-security assertions were run on real
