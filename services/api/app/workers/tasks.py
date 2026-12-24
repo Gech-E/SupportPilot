@@ -2,8 +2,7 @@
 
 import asyncio
 import uuid
-
-from celery import Task
+from typing import Protocol
 
 from app.core.config import get_settings
 from app.core.db import create_engine, create_session_factory
@@ -14,6 +13,17 @@ from app.workers.celery_app import celery_app
 
 MAX_INGESTION_RETRIES = 3
 TERMINAL_WORKER_ERROR = "Document processing failed. Please retry the upload."
+
+
+class _TaskRequest(Protocol):
+    retries: int
+
+
+class _BoundTask(Protocol):
+    request: _TaskRequest
+    max_retries: int
+
+    def retry(self, *, exc: Exception, countdown: int) -> BaseException: ...
 
 
 async def _process(workspace_id: uuid.UUID, document_id: uuid.UUID) -> None:
@@ -54,7 +64,9 @@ async def _fail(workspace_id: uuid.UUID, document_id: uuid.UUID, error_message: 
     name="supportpilot.documents.ingest",
     max_retries=MAX_INGESTION_RETRIES,
 )
-def ingest_document_task(task: Task, workspace_id: str, document_id: str) -> None:
+def ingest_document_task(  # type: ignore[untyped-decorator]
+    task: _BoundTask, workspace_id: str, document_id: str
+) -> None:
     """Retry transient worker failures and clear source bytes after a terminal error."""
     workspace_uuid = uuid.UUID(workspace_id)
     document_uuid = uuid.UUID(document_id)
