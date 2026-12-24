@@ -193,7 +193,10 @@ async def test_gemini_adapter_sends_bounded_context_and_parses_structured_output
                         "content": [
                             {
                                 "type": "text",
-                                "text": '{"answer":"Reset it.","citation_ids":["C1"],"abstain":false}',
+                                "text": (
+                                    '{"answer":"Reset it.","citation_ids":["C1"],'
+                                    '"abstain":false}'
+                                ),
                             }
                         ],
                     }
